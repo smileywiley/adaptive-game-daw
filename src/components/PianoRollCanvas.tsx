@@ -50,6 +50,7 @@ export const PianoRollCanvas: React.FC = () => {
   const scaleLock = useDawStore((s) => s.scaleLock);
   const foldToScale = useDawStore((s) => s.foldToScale);
   const activeLiveMidis = useDawStore((s) => s.activeLiveMidis);
+  const highlightedLegendTier = useDawStore((s) => s.highlightedLegendTier);
 
   const addNotes = useDawStore((s) => s.addNotes);
   const updateNote = useDawStore((s) => s.updateNote);
@@ -93,6 +94,7 @@ export const PianoRollCanvas: React.FC = () => {
   const [viewport, setViewport] = useState({ width: 900, height: 420 });
   const dragRef = useRef<DragMode>(null);
   const hoverBarRef = useRef<number>(0);
+  const hoverMidiRef = useRef<number | null>(null);
   const layoutRef = useRef({ displayedMidis, rowHeight });
   layoutRef.current = { displayedMidis, rowHeight };
 
@@ -193,13 +195,21 @@ export const PianoRollCanvas: React.FC = () => {
       const firstRow = Math.max(0, Math.floor(scrollTop / rowHeight));
       const lastRow = Math.min(displayedMidis.length - 1, Math.ceil((scrollTop + h) / rowHeight));
 
+      const activeHoverMidi =
+        dragRef.current?.type === 'draw' ? dragRef.current.midi : hoverMidiRef.current;
+
       // Draw per-bar theory-aware row backgrounds
       for (let r = firstRow; r <= lastRow; r++) {
         const midi = displayedMidis[r];
         const y = r * rowHeight - scrollTop;
+        const isHoveredRow = activeHoverMidi === midi;
 
         if (activeStem.isDrum) {
-          ctx.fillStyle = r % 2 === 0 ? '#111114' : '#16161b';
+          ctx.fillStyle = isHoveredRow
+            ? 'rgba(34, 211, 238, 0.12)'
+            : r % 2 === 0
+              ? '#111114'
+              : '#16161b';
           ctx.fillRect(KEY_GUTTER_WIDTH, y, w - KEY_GUTTER_WIDTH, rowHeight);
         } else {
           for (let bar = 0; bar < section.bars; bar++) {
@@ -208,10 +218,30 @@ export const PianoRollCanvas: React.FC = () => {
 
             const chord = section.chords[bar];
             const role = getNoteRole(midi, section.root, section.scaleId, chord);
+            const isChordRole =
+              role === 'root' || role === 'third' || role === 'fifth' || role === 'seventh';
 
-            if (role === 'root') {
+            if (highlightedLegendTier) {
+              const matches =
+                (highlightedLegendTier === 'chord' && isChordRole) ||
+                (highlightedLegendTier === 'scale' && role === 'scale') ||
+                (highlightedLegendTier === 'outside' && role === 'outside');
+
+              if (matches) {
+                if (highlightedLegendTier === 'chord') {
+                  ctx.fillStyle =
+                    role === 'root' ? 'rgba(245, 158, 11, 0.45)' : 'rgba(245, 158, 11, 0.28)';
+                } else if (highlightedLegendTier === 'scale') {
+                  ctx.fillStyle = 'rgba(34, 211, 238, 0.30)';
+                } else {
+                  ctx.fillStyle = 'rgba(161, 161, 170, 0.24)';
+                }
+              } else {
+                ctx.fillStyle = 'rgba(9, 9, 11, 0.92)';
+              }
+            } else if (role === 'root') {
               ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
-            } else if (role === 'third' || role === 'fifth' || role === 'seventh') {
+            } else if (isChordRole) {
               ctx.fillStyle = 'rgba(245, 158, 11, 0.11)';
             } else if (role === 'scale') {
               ctx.fillStyle = 'rgba(34, 211, 238, 0.06)';
@@ -219,6 +249,11 @@ export const PianoRollCanvas: React.FC = () => {
               ctx.fillStyle = 'rgba(9, 9, 11, 0.82)';
             }
             ctx.fillRect(barX, y, barWidthPx, rowHeight);
+          }
+
+          if (isHoveredRow) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+            ctx.fillRect(KEY_GUTTER_WIDTH, y, w - KEY_GUTTER_WIDTH, rowHeight);
           }
         }
 
@@ -350,19 +385,24 @@ export const PianoRollCanvas: React.FC = () => {
         const midi = displayedMidis[r];
         const y = r * rowHeight - scrollTop;
         const isLive = activeLiveMidis.includes(midi);
+        const isHovered = activeHoverMidi === midi;
 
         if (activeStem.isDrum) {
           const lane = DRUM_LANES[r];
-          ctx.fillStyle = isLive ? `${lane.color}44` : '#18181b';
+          ctx.fillStyle = isLive
+            ? `${lane.color}44`
+            : isHovered
+              ? '#272730'
+              : '#18181b';
           ctx.fillRect(0, y, KEY_GUTTER_WIDTH - 1, rowHeight - 1);
           ctx.fillStyle = lane.color;
-          ctx.fillRect(0, y, 4, rowHeight - 1);
+          ctx.fillRect(0, y, isHovered ? 6 : 4, rowHeight - 1);
 
-          ctx.fillStyle = '#f4f4f5';
+          ctx.fillStyle = isHovered ? '#ffffff' : '#f4f4f5';
           ctx.font = 'bold 11px system-ui, sans-serif';
           ctx.fillText(lane.name, 10, y + 19);
 
-          ctx.fillStyle = '#71717a';
+          ctx.fillStyle = isHovered ? '#cbd5e1' : '#71717a';
           ctx.font = '9px system-ui, sans-serif';
           ctx.fillText(lane.shortName, 10, y + 34);
         } else {
@@ -373,6 +413,8 @@ export const PianoRollCanvas: React.FC = () => {
 
           if (isLive) {
             ctx.fillStyle = '#f59e0b';
+          } else if (isHovered) {
+            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#3f3014' : '#1e3a4a';
           } else if (role === 'outside') {
             ctx.fillStyle = isBlackKey ? '#0d0d10' : '#17171b';
           } else {
@@ -380,13 +422,22 @@ export const PianoRollCanvas: React.FC = () => {
           }
           ctx.fillRect(0, y, KEY_GUTTER_WIDTH - 1, rowHeight - 1);
 
+          if (isHovered && !isLive) {
+            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#fbbf24' : '#22d3ee';
+            ctx.fillRect(0, y, 3, rowHeight - 1);
+          }
+
           // Note name
           ctx.fillStyle = isLive
             ? '#09090b'
-            : role === 'outside'
-              ? '#52525b'
-              : '#e4e4e7';
-          ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
+            : isHovered
+              ? '#ffffff'
+              : role === 'outside'
+                ? '#52525b'
+                : '#e4e4e7';
+          ctx.font = isHovered
+            ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
+            : '10px ui-monospace, SFMono-Regular, monospace';
           ctx.fillText(midiToNoteName(midi), 6, y + rowHeight - 6);
 
           // Chord-tone role badge (R, 3, 5, 7)
@@ -437,6 +488,7 @@ export const PianoRollCanvas: React.FC = () => {
     totalBeats,
     quantizeGrid,
     activeLiveMidis,
+    highlightedLegendTier,
   ]);
 
   // Render on-demand when idle; run 60 FPS playhead loop only while playing
@@ -556,16 +608,26 @@ export const PianoRollCanvas: React.FC = () => {
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pos = clientToGrid(e.clientX, e.clientY);
     if (!pos) return;
+
+    let needsRedraw = false;
+    if (pos.rawMidi !== hoverMidiRef.current) {
+      hoverMidiRef.current = pos.rawMidi;
+      needsRedraw = true;
+    }
+
     if (!pos.inGutter && pos.beat >= 0 && pos.beat < totalBeats) {
       const nextHoverBar = Math.min(section.bars - 1, Math.floor(pos.beat / beatsPerBar));
       if (nextHoverBar !== hoverBarRef.current) {
         hoverBarRef.current = nextHoverBar;
-        if (!isPlaying) renderCanvas();
+        needsRedraw = true;
       }
     }
 
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag) {
+      if (needsRedraw && !isPlaying) renderCanvas();
+      return;
+    }
 
     const snappedBeat = Math.max(
       0,
@@ -573,10 +635,21 @@ export const PianoRollCanvas: React.FC = () => {
     );
 
     if (drag.type === 'draw') {
+      const nextMidi =
+        !activeStem.isDrum && scaleLock && !e.altKey
+          ? snapMidiToScale(pos.rawMidi, section.root, section.scaleId)
+          : pos.rawMidi;
+
+      if (nextMidi !== drag.midi) {
+        drag.midi = nextMidi;
+        void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, nextMidi, 0.22, 0.82);
+        needsRedraw = true;
+      }
       if (drag.endBeat !== snappedBeat) {
         drag.endBeat = snappedBeat;
-        renderCanvas();
+        needsRedraw = true;
       }
+      if (needsRedraw) renderCanvas();
     } else if (drag.type === 'erase') {
       const hit = hitTestNote(pos.beat, pos.rawMidi);
       if (hit) removeNote(activeStemId, hit.note.id);
@@ -649,6 +722,11 @@ export const PianoRollCanvas: React.FC = () => {
     renderCanvas();
   };
 
+  const handlePointerLeave = () => {
+    hoverMidiRef.current = null;
+    handlePointerUp();
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-zinc-950">
       <ChordTrack
@@ -678,7 +756,7 @@ export const PianoRollCanvas: React.FC = () => {
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
+            onPointerLeave={handlePointerLeave}
             onContextMenu={(e) => e.preventDefault()}
             style={{
               width: viewport.width,
