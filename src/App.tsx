@@ -10,6 +10,7 @@ import { InputDock } from './components/InputDock';
 import { MoodPresetModal } from './components/MoodPresetModal';
 import { InstrumentImportModal } from './components/InstrumentImportModal';
 import { ExportModal } from './components/ExportModal';
+import { FlowMapModal } from './components/FlowMapModal';
 import { useQwertyInput } from './hooks/useQwertyInput';
 import { useMidiInput } from './hooks/useMidiInput';
 
@@ -39,6 +40,7 @@ export const App: React.FC = () => {
       <MoodPresetModal />
       <InstrumentImportModal />
       <ExportModal />
+      <FlowMapModal />
     </div>
   );
 };

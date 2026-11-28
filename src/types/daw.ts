@@ -86,18 +86,20 @@ export interface StemTrack {
 
 export type TransitionQuantization = 'next_beat' | 'next_bar' | 'phrase_4' | 'end_of_loop';
 
-export type SectionRole = 'loop' | 'stinger';
+export type SectionRole = 'intro' | 'loop' | 'outro' | 'stinger';
 
 export interface SongSection {
   id: string;
   name: string;
   role?: SectionRole; // defaults to 'loop'
-  bars: number; // 2 (stinger), 4, 8, or 16
+  bars: number; // 2 (intro/outro/stinger), 4, 8, or 16
   root: PitchClass;
   scaleId: ScaleId;
   transitionQuantization?: TransitionQuantization; // defaults to 'next_bar'
   useTransitionFill?: boolean; // optional 1-bar fill bridge before switching
   keepBeatPosition?: boolean; // Banjo-Kazooie style phase-locked location swap
+  /** Auto-flow target after this section finishes: another section ID, '__stop__', or null/undefined to loop self */
+  nextSectionId?: string | null;
   chords: ChordEvent[];
   stems: Record<StemId, StemTrack>;
 }
