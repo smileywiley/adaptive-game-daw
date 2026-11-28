@@ -1,0 +1,440 @@
+import React from 'react';
+import {
+  ArrowRight,
+  GitBranch,
+  Play,
+  Plus,
+  Repeat,
+  Square,
+  X,
+  Zap,
+} from 'lucide-react';
+import { useDawStore } from '../store/useDawStore';
+import { SectionRole, SongSection } from '../types/daw';
+import { TRANSITION_RULE_LABELS } from '../adaptive/adaptiveLogic';
+
+const ROLE_META: Record<
+  SectionRole,
+  { label: string; border: string; bg: string; badge: string; icon: React.ReactNode }
+> = {
+  intro: {
+    label: 'Intro',
+    border: 'border-amber-500/60',
+    bg: 'bg-amber-500/10',
+    badge: 'bg-amber-500/20 text-amber-200',
+    icon: <ArrowRight className="w-3.5 h-3.5 text-amber-400" />,
+  },
+  loop: {
+    label: 'Loop',
+    border: 'border-cyan-500/60',
+    bg: 'bg-cyan-500/10',
+    badge: 'bg-cyan-500/20 text-cyan-200',
+    icon: <Repeat className="w-3.5 h-3.5 text-cyan-400" />,
+  },
+  outro: {
+    label: 'Ending',
+    border: 'border-rose-500/60',
+    bg: 'bg-rose-500/10',
+    badge: 'bg-rose-500/20 text-rose-200',
+    icon: <Square className="w-3 h-3 text-rose-400 fill-current" />,
+  },
+  stinger: {
+    label: 'Stinger',
+    border: 'border-purple-500/60',
+    bg: 'bg-purple-500/10',
+    badge: 'bg-purple-500/20 text-purple-200',
+    icon: <Zap className="w-3.5 h-3.5 text-purple-400" />,
+  },
+};
+
+export const FlowMapModal: React.FC = () => {
+  const isOpen = useDawStore((s) => s.flowMapOpen);
+  const project = useDawStore((s) => s.project);
+  const activeSection = useDawStore((s) => s.getActiveSection());
+  const isPlaying = useDawStore((s) => s.isPlaying);
+
+  const setFlowMapOpen = useDawStore((s) => s.setFlowMapOpen);
+  const setActiveSection = useDawStore((s) => s.setActiveSection);
+  const addSection = useDawStore((s) => s.addSection);
+  const setSectionFlow = useDawStore((s) => s.setSectionFlow);
+  const requestStateTransition = useDawStore((s) => s.requestStateTransition);
+  const triggerStinger = useDawStore((s) => s.triggerStinger);
+  const togglePlay = useDawStore((s) => s.togglePlay);
+
+  if (!isOpen) return null;
+
+  const intros = project.sections.filter((s) => s.role === 'intro');
+  const loops = project.sections.filter((s) => !s.role || s.role === 'loop');
+  const outros = project.sections.filter((s) => s.role === 'outro');
+  const stingers = project.sections.filter((s) => s.role === 'stinger');
+
+  const mainFlowSections = [...intros, ...loops, ...outros];
+
+  // Layout coordinates for clean left-to-right visual flowchart SVG
+  const CARD_W = 205;
+  const CARD_H = 124;
+  const COL_GAP = 56;
+  const ROW_GAP = 32;
+  const PAD_X = 28;
+  const PAD_Y = 28;
+
+  const columns: SongSection[][] = [intros, loops, outros].filter((col) => col.length > 0);
+  const nodePositions = new Map<string, { x: number; y: number; sec: SongSection }>();
+  let maxRows = 1;
+
+  columns.forEach((col, colIdx) => {
+    maxRows = Math.max(maxRows, col.length);
+    col.forEach((sec, rowIdx) => {
+      nodePositions.set(sec.id, {
+        x: PAD_X + colIdx * (CARD_W + COL_GAP),
+        y: PAD_Y + rowIdx * (CARD_H + ROW_GAP),
+        sec,
+      });
+    });
+  });
+
+  const canvasW = Math.max(660, PAD_X * 2 + columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP);
+  const canvasH = Math.max(210, PAD_Y * 2 + maxRows * CARD_H + Math.max(0, maxRows - 1) * ROW_GAP);
+
+  const handleQuickAdd = (role: SectionRole) => {
+    const defaults: Record<SectionRole, string> = {
+      intro: 'Main_Intro',
+      loop: 'New_State',
+      outro: 'Victory_Ending',
+      stinger: 'Alert_Stinger',
+    };
+    const name = window.prompt(`New ${ROLE_META[role].label} name:`, defaults[role]);
+    if (name && name.trim()) {
+      addSection(name.trim(), role);
+    }
+  };
+
+  const handleRoleChange = (sec: SongSection, nextRole: SectionRole) => {
+    let nextTarget = sec.nextSectionId ?? null;
+    if (nextRole === 'outro') nextTarget = '__stop__';
+    else if (nextRole === 'loop' && nextTarget === '__stop__') nextTarget = null;
+    else if (nextRole === 'intro' && (!nextTarget || nextTarget === '__stop__')) {
+      nextTarget = loops[0]?.id ?? null;
+    }
+    setSectionFlow(sec.id, nextRole, nextTarget);
+  };
+
+  const handleAfterChange = (sec: SongSection, val: string) => {
+    const role: SectionRole = sec.role ?? 'loop';
+    if (val === '__loop__') {
+      setSectionFlow(sec.id, 'loop', null);
+    } else if (val === '__stop__') {
+      setSectionFlow(sec.id, 'outro', '__stop__');
+    } else {
+      setSectionFlow(sec.id, role === 'outro' ? 'intro' : role, val);
+    }
+  };
+
+  const handleAuditionNode = async (sec: SongSection) => {
+    if (sec.role === 'stinger') {
+      await triggerStinger(sec.id);
+      return;
+    }
+    if (isPlaying) {
+      requestStateTransition(sec.id);
+    } else {
+      setActiveSection(sec.id);
+      await togglePlay();
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl max-w-5xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-5 py-3.5 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <GitBranch className="w-5 h-5 text-amber-400" />
+            <div>
+              <h2 className="text-base font-bold text-zinc-100">
+                Song Flow Map — Intros, Loops, Endings &amp; Branches
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Solid arrows auto-flow when a section finishes. Dashed arrows are game-triggered branches.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => handleQuickAdd('intro')}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-medium cursor-pointer"
+            >
+              <Plus className="w-3 h-3" /> Intro
+            </button>
+            <button
+              onClick={() => handleQuickAdd('loop')}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-xs font-medium cursor-pointer"
+            >
+              <Plus className="w-3 h-3" /> Loop
+            </button>
+            <button
+              onClick={() => handleQuickAdd('outro')}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-medium cursor-pointer"
+            >
+              <Plus className="w-3 h-3" /> Ending
+            </button>
+            <button
+              onClick={() => handleQuickAdd('stinger')}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-200 text-xs font-medium cursor-pointer"
+            >
+              <Zap className="w-3 h-3" /> Stinger
+            </button>
+            <button
+              onClick={() => setFlowMapOpen(false)}
+              className="p-1.5 ml-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Flowchart Canvas */}
+        <div className="flex-1 overflow-auto p-4 space-y-4 bg-zinc-950/70">
+          <div className="relative rounded-xl border border-zinc-800 bg-zinc-950 overflow-auto">
+            <div style={{ width: canvasW, height: canvasH }} className="relative">
+              {/* SVG Arrows Layer */}
+              <svg
+                width={canvasW}
+                height={canvasH}
+                className="absolute inset-0 pointer-events-none"
+              >
+                <defs>
+                  <marker
+                    id="arrow-auto"
+                    markerWidth="8"
+                    markerHeight="8"
+                    refX="7"
+                    refY="4"
+                    orient="auto"
+                  >
+                    <path d="M0,1 L7,4 L0,7 Z" fill="#f59e0b" />
+                  </marker>
+                  <marker
+                    id="arrow-branch"
+                    markerWidth="8"
+                    markerHeight="8"
+                    refX="7"
+                    refY="4"
+                    orient="auto"
+                  >
+                    <path d="M0,1 L7,4 L0,7 Z" fill="#22d3ee" />
+                  </marker>
+                </defs>
+
+                {/* Solid Auto-Flow Arrows (nextSectionId) */}
+                {mainFlowSections.map((sec) => {
+                  if (!sec.nextSectionId || sec.nextSectionId === '__stop__') return null;
+                  const from = nodePositions.get(sec.id);
+                  const to = nodePositions.get(sec.nextSectionId);
+                  if (!from || !to) return null;
+
+                  const sameCol = from.x === to.x;
+                  const x1 = sameCol ? from.x + CARD_W : from.x + CARD_W;
+                  const y1 = from.y + CARD_H / 2;
+                  const x2 = sameCol ? to.x + CARD_W : to.x;
+                  const y2 = to.y + CARD_H / 2;
+
+                  const d = sameCol
+                    ? `M ${x1} ${y1} C ${x1 + 36} ${y1}, ${x2 + 36} ${y2}, ${x2} ${y2}`
+                    : `M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`;
+
+                  return (
+                    <path
+                      key={`auto_${sec.id}_${to.sec.id}`}
+                      d={d}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="2.2"
+                      markerEnd="url(#arrow-auto)"
+                    />
+                  );
+                })}
+
+                {/* Dashed Game-Triggered Branch Connectors between Loop States */}
+                {loops.length > 1 &&
+                  loops.slice(0, -1).map((loopSec, idx) => {
+                    const nextLoop = loops[idx + 1];
+                    const from = nodePositions.get(loopSec.id);
+                    const to = nodePositions.get(nextLoop.id);
+                    if (!from || !to) return null;
+                    const x = from.x + CARD_W / 2;
+                    const y1 = from.y + CARD_H;
+                    const y2 = to.y;
+                    return (
+                      <line
+                        key={`branch_${loopSec.id}_${nextLoop.id}`}
+                        x1={x}
+                        y1={y1}
+                        x2={x}
+                        y2={y2 - 2}
+                        stroke="#22d3ee"
+                        strokeOpacity="0.45"
+                        strokeWidth="1.5"
+                        strokeDasharray="4 4"
+                        markerEnd="url(#arrow-branch)"
+                      />
+                    );
+                  })}
+              </svg>
+
+              {/* Interactive Section Nodes */}
+              {mainFlowSections.map((sec) => {
+                const pos = nodePositions.get(sec.id);
+                if (!pos) return null;
+                const role: SectionRole = sec.role ?? 'loop';
+                const meta = ROLE_META[role];
+                const isActive = sec.id === activeSection.id;
+                const afterVal =
+                  role === 'outro' || sec.nextSectionId === '__stop__'
+                    ? '__stop__'
+                    : sec.nextSectionId ?? '__loop__';
+
+                return (
+                  <div
+                    key={sec.id}
+                    style={{ left: pos.x, top: pos.y, width: CARD_W, height: CARD_H }}
+                    onClick={() => setActiveSection(sec.id)}
+                    className={`absolute rounded-xl border p-2.5 flex flex-col justify-between cursor-pointer transition ${
+                      meta.border
+                    } ${meta.bg} ${
+                      isActive
+                        ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/15'
+                        : 'hover:brightness-110'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {meta.icon}
+                        <span className="text-xs font-bold text-zinc-100 truncate">{sec.name}</span>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleAuditionNode(sec);
+                        }}
+                        className="p-1 rounded bg-zinc-900/90 hover:bg-zinc-800 text-amber-300 cursor-pointer shrink-0"
+                        title="Play / transition to this section now"
+                      >
+                        <Play className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1 text-[10px]">
+                      <select
+                        value={role}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => handleRoleChange(sec, e.target.value as SectionRole)}
+                        className={`rounded px-1.5 py-0.5 font-semibold focus:outline-none cursor-pointer ${meta.badge}`}
+                      >
+                        <option value="intro" className="bg-zinc-900 text-amber-200">
+                          Intro
+                        </option>
+                        <option value="loop" className="bg-zinc-900 text-cyan-200">
+                          Loop
+                        </option>
+                        <option value="outro" className="bg-zinc-900 text-rose-200">
+                          Ending
+                        </option>
+                      </select>
+                      <span className="font-mono text-zinc-400">
+                        {sec.bars}b · {TRANSITION_RULE_LABELS[sec.transitionQuantization ?? 'next_bar'].label}
+                      </span>
+                    </div>
+
+                    {/* After -> Target Picker */}
+                    <div
+                      className="flex items-center gap-1 text-[10px] bg-zinc-950/80 border border-zinc-800 rounded px-1.5 py-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-zinc-500 shrink-0">After:</span>
+                      <select
+                        value={afterVal}
+                        onChange={(e) => handleAfterChange(sec, e.target.value)}
+                        className="flex-1 bg-transparent text-amber-200 font-medium focus:outline-none cursor-pointer truncate"
+                      >
+                        <option value="__loop__" className="bg-zinc-900">
+                          ↻ Loop Self
+                        </option>
+                        {project.sections
+                          .filter((other) => other.id !== sec.id && other.role !== 'stinger')
+                          .map((other) => (
+                            <option key={other.id} value={other.id} className="bg-zinc-900">
+                              → {other.name}
+                            </option>
+                          ))}
+                        <option value="__stop__" className="bg-zinc-900">
+                          ■ Stop
+                        </option>
+                      </select>
+                    </div>
+
+                    {/* Transition Flags */}
+                    <div className="flex items-center gap-1 text-[9px] font-mono">
+                      {sec.keepBeatPosition && (
+                        <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300">
+                          Keep Beat
+                        </span>
+                      )}
+                      {sec.useTransitionFill && (
+                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300">
+                          Fill Bridge
+                        </span>
+                      )}
+                      {isActive && (
+                        <span className="ml-auto text-emerald-300 font-bold">
+                          {isPlaying ? '● PLAYING' : '● EDITING'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* One-Shot Stingers Strip */}
+          {stingers.length > 0 && (
+            <div className="p-3 rounded-xl border border-purple-500/30 bg-purple-950/15 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-purple-200">
+                <Zap className="w-3.5 h-3.5 text-purple-400" />
+                One-Shot Stingers (Overlay on top of any active state)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {stingers.map((st) => (
+                  <div
+                    key={st.id}
+                    onClick={() => setActiveSection(st.id)}
+                    className={`px-3 py-2 rounded-lg border flex items-center gap-2 cursor-pointer transition ${
+                      st.id === activeSection.id
+                        ? 'bg-purple-500/25 border-purple-400 text-purple-100'
+                        : 'bg-zinc-950 border-purple-500/30 text-purple-200 hover:border-purple-400'
+                    }`}
+                  >
+                    <span className="text-xs font-semibold">{st.name}</span>
+                    <span className="text-[10px] font-mono opacity-60">{st.bars}b</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void triggerStinger(st.id);
+                      }}
+                      className="p-1 rounded bg-purple-500/30 hover:bg-purple-500/50 text-purple-100 cursor-pointer"
+                      title="Fire stinger now"
+                    >
+                      <Play className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -43,8 +43,12 @@ async function renderStemToWav(
   const loopBeats = section.bars * beatsPerBar;
   const secPerBeat = 60 / project.bpm;
   const loopSec = loopBeats * secPerBeat;
-  const isStinger = section.role === 'stinger';
-  const renderDurationSec = isStinger ? loopSec + 1.5 : loopSec * 2;
+  const isOneShot =
+    section.role === 'stinger' ||
+    section.role === 'intro' ||
+    section.role === 'outro' ||
+    Boolean(section.nextSectionId);
+  const renderDurationSec = isOneShot ? loopSec + 1.5 : loopSec * 2;
 
   const toneBuffer = await Tone.Offline(({ transport }) => {
     transport.bpm.value = project.bpm;
@@ -52,7 +56,7 @@ async function renderStemToWav(
     const voice = createInstrumentVoice(stem.instrumentId, limiter);
     voice.output.volume.value = stem.volumeDb;
 
-    const passes = isStinger ? 1 : 2;
+    const passes = isOneShot ? 1 : 2;
     for (let pass = 0; pass < passes; pass++) {
       const passOffsetSec = pass * loopSec;
       for (const note of stem.notes) {
@@ -68,7 +72,7 @@ async function renderStemToWav(
   if (!audioBuffer) {
     throw new Error(`Offline render failed for ${section.name} / ${stem.name}.`);
   }
-  if (isStinger) {
+  if (isOneShot) {
     return encodeAudioBufferToWav(audioBuffer, 0, audioBuffer.length);
   }
   // Slice Pass 2 so reverb/delay tails wrap seamlessly onto beat 1
@@ -112,6 +116,10 @@ export function buildAdaptiveManifest(project: DawProject) {
     beatsPerBar,
     sections: project.sections.map((section) => {
       const safeSec = sanitizeFileName(section.name);
+      const nextTarget =
+        section.nextSectionId && section.nextSectionId !== '__stop__'
+          ? project.sections.find((s) => s.id === section.nextSectionId)?.name ?? ''
+          : '';
       return {
         id: section.id,
         name: section.name,
@@ -120,6 +128,7 @@ export function buildAdaptiveManifest(project: DawProject) {
         transitionQuantization: section.transitionQuantization ?? 'next_bar',
         useTransitionFill: Boolean(section.useTransitionFill),
         keepBeatPosition: Boolean(section.keepBeatPosition),
+        nextSectionName: nextTarget,
         stems: STEM_ORDER.filter((sid) => section.stems[sid].notes.length > 0).map((sid) => {
           const stem = section.stems[sid];
           return {

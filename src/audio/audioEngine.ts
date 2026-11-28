@@ -48,6 +48,13 @@ class DawAudioEngine {
   // Adaptive vertical intensity (null = simulator off, 0..1 = active vertical layering)
   private simulationIntensity: number | null = null;
 
+  // Auto-flow handler for Intro -> Next Section or Outro -> Stop
+  private autoFlowHandler: ((action: 'stop' | string) => void) | null = null;
+
+  setAutoFlowHandler(handler: ((action: 'stop' | string) => void) | null): void {
+    this.autoFlowHandler = handler;
+  }
+
   // Pending horizontal transition state
   private pendingTransition: {
     targetSectionId: string;
@@ -197,9 +204,16 @@ class DawAudioEngine {
     const transport = Tone.getTransport();
     transport.bpm.value = project.bpm;
     transport.timeSignature = beatsPerBar;
-    transport.loop = true;
-    transport.loopStart = 0;
     const loopDurationSec = (this.loopBeats * 60) / project.bpm;
+
+    const hasAutoStop = section.role === 'outro' || section.nextSectionId === '__stop__';
+    const hasAutoNext =
+      !hasAutoStop &&
+      Boolean(section.nextSectionId) &&
+      project.sections.some((s) => s.id === section.nextSectionId);
+
+    transport.loop = !hasAutoStop && !hasAutoNext;
+    transport.loopStart = 0;
     transport.loopEnd = loopDurationSec;
 
     this.updateMixer(section);
@@ -221,6 +235,18 @@ class DawAudioEngine {
         }, startTimeSec);
         this.scheduledEventIds.push(eventId);
       }
+    }
+
+    // Schedule auto-flow (Intro -> Next Section or Outro -> Stop) cleanly at the end of the section
+    if (hasAutoStop || hasAutoNext) {
+      const targetAction: 'stop' | string = hasAutoStop ? 'stop' : (section.nextSectionId as string);
+      const triggerTime = Math.max(0.05, loopDurationSec - 0.015);
+      const endId = transport.schedule(() => {
+        window.setTimeout(() => {
+          this.autoFlowHandler?.(targetAction);
+        }, 15);
+      }, triggerTime);
+      this.scheduledEventIds.push(endId);
     }
   }
 
@@ -351,6 +377,19 @@ class DawAudioEngine {
     await this.ensureStarted();
     this.syncProject(project, section);
     const transport = Tone.getTransport();
+    if (transport.state !== 'started') {
+      transport.start('+0.02');
+    }
+  }
+
+  /** Seamlessly jumps to beat 0 of a chained section (used by Intro -> Next Section auto-flow). */
+  jumpToSectionStart(project: DawProject, section: SongSection): void {
+    const transport = Tone.getTransport();
+    for (const stemId of STEM_ORDER) {
+      this.voices[stemId]?.releaseAll();
+    }
+    transport.seconds = 0;
+    this.syncProject(project, section);
     if (transport.state !== 'started') {
       transport.start('+0.02');
     }

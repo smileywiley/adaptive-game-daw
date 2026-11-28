@@ -110,6 +110,7 @@ interface DawState {
   presetModalOpen: boolean;
   instrumentModalOpen: boolean;
   exportModalOpen: boolean;
+  flowMapOpen: boolean;
   simulatorOpen: boolean;
   highlightedLegendTier: LegendTier | null;
 
@@ -128,6 +129,7 @@ interface DawState {
   setPresetModalOpen: (open: boolean) => void;
   setInstrumentModalOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
+  setFlowMapOpen: (open: boolean) => void;
   setSimulatorOpen: (open: boolean) => void;
   setHighlightedLegendTier: (tier: LegendTier | null) => void;
   setSimulatorEnabled: (enabled: boolean) => void;
@@ -144,6 +146,7 @@ interface DawState {
   duplicateActiveSection: () => void;
   renameSection: (sectionId: string, name: string) => void;
   deleteSection: (sectionId: string) => void;
+  setSectionFlow: (sectionId: string, role: SectionRole, nextSectionId: string | null) => void;
   setSectionTransitionRule: (
     sectionId: string,
     quantization: TransitionQuantization,
@@ -257,6 +260,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   presetModalOpen: false,
   instrumentModalOpen: false,
   exportModalOpen: false,
+  flowMapOpen: false,
   simulatorOpen: false,
   highlightedLegendTier: null,
   simulatorEnabled: false,
@@ -272,6 +276,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   setPresetModalOpen: (open) => set({ presetModalOpen: open }),
   setInstrumentModalOpen: (open) => set({ instrumentModalOpen: open }),
   setExportModalOpen: (open) => set({ exportModalOpen: open }),
+  setFlowMapOpen: (open) => set({ flowMapOpen: open }),
   setSimulatorOpen: (open) => set({ simulatorOpen: open }),
   setHighlightedLegendTier: (highlightedLegendTier) => set({ highlightedLegendTier }),
 
@@ -307,7 +312,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   addSection: (name, role = 'loop') => {
     const prev = get().project;
     const base = get().getActiveSection();
-    const bars = role === 'stinger' ? 2 : 4;
+    const bars = role === 'loop' ? 4 : 2;
     const id = `sec_${Date.now().toString(36)}`;
     const newChords = base.chords.slice(0, bars).map((c, idx) => ({ ...c, bar: idx }));
     while (newChords.length < bars) {
@@ -321,6 +326,9 @@ export const useDawStore = create<DawState>((set, get) => ({
       '05_Lead_Melody': { ...base.stems['05_Lead_Melody'], notes: [] },
     };
 
+    const defaultNextSectionId =
+      role === 'intro' ? base.id : role === 'outro' ? '__stop__' : null;
+
     const newSection: SongSection = {
       id,
       name: name.trim() || `Section ${prev.sections.length + 1}`,
@@ -330,6 +338,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       scaleId: base.scaleId,
       transitionQuantization: role === 'stinger' ? 'next_beat' : 'next_bar',
       useTransitionFill: role === 'loop',
+      nextSectionId: defaultNextSectionId,
       chords: newChords,
       stems: emptyStems,
     };
@@ -398,7 +407,9 @@ export const useDawStore = create<DawState>((set, get) => ({
   deleteSection: (sectionId) => {
     const prev = get().project;
     if (prev.sections.length <= 1) return;
-    const remaining = prev.sections.filter((s) => s.id !== sectionId);
+    const remaining = prev.sections
+      .filter((s) => s.id !== sectionId)
+      .map((s) => (s.nextSectionId === sectionId ? { ...s, nextSectionId: null } : s));
     const nextActiveId =
       prev.activeSectionId === sectionId ? remaining[0].id : prev.activeSectionId;
     const nextProject: DawProject = {
@@ -411,6 +422,19 @@ export const useDawStore = create<DawState>((set, get) => ({
       project: nextProject,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
+    syncAudio(nextProject);
+  },
+
+  setSectionFlow: (sectionId, role, nextSectionId) => {
+    const prev = get().project;
+    const nextProject: DawProject = {
+      ...prev,
+      sections: prev.sections.map((s) =>
+        s.id === sectionId ? { ...s, role, nextSectionId } : s,
+      ),
+    };
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
     syncAudio(nextProject);
   },
 
@@ -924,3 +948,22 @@ export const useDawStore = create<DawState>((set, get) => ({
   setMidiStatus: (midiSupported, midiDevices) => set({ midiSupported, midiDevices }),
   setSelectedMidiDeviceId: (selectedMidiDeviceId) => set({ selectedMidiDeviceId }),
 }));
+
+// Wire automatic Intro -> Next Section and Outro -> Stop flow transitions
+audioEngine.setAutoFlowHandler((action) => {
+  const state = useDawStore.getState();
+  if (!state.isPlaying) return;
+  if (action === 'stop') {
+    state.stopPlayback();
+    return;
+  }
+  const target = state.project.sections.find((s) => s.id === action);
+  if (!target) {
+    state.stopPlayback();
+    return;
+  }
+  const nextProject = { ...state.project, activeSectionId: target.id };
+  saveProjectToStorage(nextProject);
+  useDawStore.setState({ project: nextProject });
+  audioEngine.jumpToSectionStart(nextProject, target);
+});

@@ -26,11 +26,12 @@ namespace TheoryDAW.AdaptiveMusic
     {
         public string id;
         public string name;
-        public string role; // "loop" or "stinger"
+        public string role; // "intro", "loop", "outro", or "stinger"
         public int bars;
         public string transitionQuantization; // "next_beat", "next_bar", "phrase_4", "end_of_loop"
         public bool useTransitionFill;
         public bool keepBeatPosition; // Phase-locked Banjo-Kazooie style location swap
+        public string nextSectionName; // Optional auto-flow target (e.g. Intro -> Loop)
         public List<StemManifestEntry> stems = new List<StemManifestEntry>();
     }
 
@@ -271,12 +272,18 @@ namespace TheoryDAW.AdaptiveMusic
             _lastBeatIndex = -1;
             _lastBarIndex = -1;
 
+            bool isOneShot =
+                section.role == "stinger" ||
+                section.role == "intro" ||
+                section.role == "outro" ||
+                !string.IsNullOrEmpty(section.nextSectionName);
+
             for (int i = 0; i < section.stems.Count; i++)
             {
                 var stem = section.stems[i];
                 var src = _activeSources[i];
                 src.clip = stem.clip;
-                src.loop = section.role != "stinger";
+                src.loop = !isOneShot;
                 if (stem.clip != null)
                 {
                     src.time = Mathf.Repeat(startTimeSec, stem.clip.length);
@@ -284,6 +291,19 @@ namespace TheoryDAW.AdaptiveMusic
                     float dbLinear = Mathf.Pow(10f, stem.volumeDb / 20f);
                     src.volume = Mathf.Clamp01(initGain * dbLinear * masterVolume);
                     src.PlayScheduled(scheduleTime);
+                }
+            }
+
+            // Auto-chain Intro or sequenced sections into nextSectionName sample-accurately
+            if (!string.IsNullOrEmpty(section.nextSectionName))
+            {
+                var nextSec = _manifest.sections.Find(s => string.Equals(s.name, section.nextSectionName, StringComparison.OrdinalIgnoreCase));
+                if (nextSec != null)
+                {
+                    double secPerBeat = 60.0 / Math.Max(1.0, _manifest.bpm);
+                    double durationSec = section.bars * Math.Max(1, _manifest.beatsPerBar) * secPerBeat;
+                    _pendingSection = nextSec;
+                    _pendingSwitchDspTime = scheduleTime + durationSec;
                 }
             }
 
