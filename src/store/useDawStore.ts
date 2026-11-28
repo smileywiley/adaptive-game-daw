@@ -79,6 +79,8 @@ export interface MidiDeviceInfo {
   manufacturer: string;
 }
 
+export type LegendTier = 'chord' | 'scale' | 'outside';
+
 interface DawState {
   project: DawProject;
   activeStemId: StemId;
@@ -109,6 +111,7 @@ interface DawState {
   instrumentModalOpen: boolean;
   exportModalOpen: boolean;
   simulatorOpen: boolean;
+  highlightedLegendTier: LegendTier | null;
 
   // Adaptive Game State Simulator
   simulatorEnabled: boolean; // When true, simIntensity drives vertical stem crossfading
@@ -126,6 +129,7 @@ interface DawState {
   setInstrumentModalOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setSimulatorOpen: (open: boolean) => void;
+  setHighlightedLegendTier: (tier: LegendTier | null) => void;
   setSimulatorEnabled: (enabled: boolean) => void;
   setSimIntensity: (intensity: number) => void;
   setRecordedScenario: (scenario: SimulationScenario | null) => void;
@@ -254,6 +258,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   instrumentModalOpen: false,
   exportModalOpen: false,
   simulatorOpen: false,
+  highlightedLegendTier: null,
   simulatorEnabled: false,
   simIntensity: 0.75,
   recordedScenario: null,
@@ -268,6 +273,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   setInstrumentModalOpen: (open) => set({ instrumentModalOpen: open }),
   setExportModalOpen: (open) => set({ exportModalOpen: open }),
   setSimulatorOpen: (open) => set({ simulatorOpen: open }),
+  setHighlightedLegendTier: (highlightedLegendTier) => set({ highlightedLegendTier }),
 
   setSimulatorEnabled: (enabled) => {
     const { simIntensity } = get();
