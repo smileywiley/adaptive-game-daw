@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
-import { SectionRole, SongSection } from '../types/daw';
+import { SectionRole, SongSection, TransitionQuantization } from '../types/daw';
 import { TRANSITION_RULE_LABELS } from '../adaptive/adaptiveLogic';
 
 const ROLE_META: Record<
@@ -550,9 +550,30 @@ export const FlowMapModal: React.FC = () => {
                           Ending
                         </option>
                       </select>
-                      <span className="font-mono text-zinc-400">
-                        {sec.bars}b · {TRANSITION_RULE_LABELS[sec.transitionQuantization ?? 'next_bar'].label}
-                      </span>
+                      <div className="flex items-center gap-1 font-mono text-zinc-400">
+                        <span>{sec.bars}b·</span>
+                        <select
+                          value={sec.transitionQuantization ?? 'next_bar'}
+                          onChange={(e) =>
+                            setSectionTransitionRule(
+                              sec.id,
+                              e.target.value as TransitionQuantization,
+                              Boolean(sec.useTransitionFill),
+                              Boolean(sec.keepBeatPosition),
+                            )
+                          }
+                          title="Enter on: quantization boundary when switching into this state"
+                          className="bg-zinc-950/80 border border-zinc-800 hover:border-zinc-600 rounded px-1 py-0.5 text-[9px] text-zinc-200 focus:outline-none cursor-pointer"
+                        >
+                          {(Object.keys(TRANSITION_RULE_LABELS) as TransitionQuantization[]).map(
+                            (q) => (
+                              <option key={q} value={q} className="bg-zinc-900 text-zinc-100">
+                                {TRANSITION_RULE_LABELS[q].label}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </div>
                     </div>
 
                     {/* After -> Target Picker */}
