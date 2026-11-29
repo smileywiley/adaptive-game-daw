@@ -62,6 +62,7 @@ export const FlowMapModal: React.FC = () => {
   const setActiveSection = useDawStore((s) => s.setActiveSection);
   const addSection = useDawStore((s) => s.addSection);
   const setSectionFlow = useDawStore((s) => s.setSectionFlow);
+  const setSectionTransitionRule = useDawStore((s) => s.setSectionTransitionRule);
   const setSongSequence = useDawStore((s) => s.setSongSequence);
   const setLoopSequence = useDawStore((s) => s.setLoopSequence);
   const startSequencePlayback = useDawStore((s) => s.startSequencePlayback);
@@ -581,21 +582,55 @@ export const FlowMapModal: React.FC = () => {
                       </select>
                     </div>
 
-                    {/* Transition Flags */}
-                    <div className="flex items-center gap-1 text-[9px] font-mono">
-                      {sec.keepBeatPosition && (
-                        <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300">
-                          Keep Beat
-                        </span>
-                      )}
-                      {sec.useTransitionFill && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300">
-                          Fill Bridge
-                        </span>
-                      )}
+                    {/* Clickable Transition Flags */}
+                    <div
+                      className="flex items-center gap-1 text-[9px] font-mono"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionTransitionRule(
+                            sec.id,
+                            sec.transitionQuantization ?? 'next_bar',
+                            !sec.useTransitionFill,
+                            Boolean(sec.keepBeatPosition),
+                          )
+                        }
+                        className={`px-1.5 py-0.5 rounded border cursor-pointer transition ${
+                          sec.useTransitionFill
+                            ? 'bg-amber-500/25 border-amber-400/60 text-amber-200 font-semibold'
+                            : 'bg-zinc-950/70 border-zinc-800 text-zinc-500 hover:text-amber-200 hover:border-amber-500/40'
+                        }`}
+                        title="Toggle 1-bar drum fill bridge before transitioning into this state"
+                      >
+                        Fill Bridge
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionTransitionRule(
+                            sec.id,
+                            sec.transitionQuantization ?? 'next_bar',
+                            Boolean(sec.useTransitionFill),
+                            !sec.keepBeatPosition,
+                          )
+                        }
+                        className={`px-1.5 py-0.5 rounded border cursor-pointer transition ${
+                          sec.keepBeatPosition
+                            ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200 font-semibold'
+                            : 'bg-zinc-950/70 border-zinc-800 text-zinc-500 hover:text-cyan-200 hover:border-cyan-500/40'
+                        }`}
+                        title="Toggle phase-locked beat position when switching into this state"
+                      >
+                        Keep Beat
+                      </button>
                       {isActive && (
-                        <span className="ml-auto text-emerald-300 font-bold">
-                          {isPlaying ? '● PLAYING' : '● EDITING'}
+                        <span
+                          className={`ml-auto font-bold ${isPlaying ? 'text-emerald-300' : 'text-amber-300'}`}
+                          title={isPlaying ? 'Currently Playing' : 'Currently Editing'}
+                        >
+                          ●
                         </span>
                       )}
                     </div>
