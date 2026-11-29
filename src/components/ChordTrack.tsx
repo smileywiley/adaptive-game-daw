@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RefreshCw, Volume2 } from 'lucide-react';
+import { RefreshCw, Volume2, Wand2 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import {
   ChordOption,
@@ -7,7 +7,9 @@ import {
   getCadenceSuggestions,
   getChordMidiVoicing,
   getScaleChordOptions,
+  STEM_COACHING_TIPS,
 } from '../theory/musicTheory';
+import { STEM_ORDER } from '../types/daw';
 import { audioEngine } from '../audio/audioEngine';
 
 interface ChordTrackProps {
@@ -30,6 +32,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
   const section = useDawStore((s) => s.getActiveSection());
   const activeStemId = useDawStore((s) => s.activeStemId);
   const setBarChord = useDawStore((s) => s.setBarChord);
+  const autoFillStemFromChords = useDawStore((s) => s.autoFillStemFromChords);
   const [editingBar, setEditingBar] = useState<number | null>(null);
   const [showCadenceHelper, setShowCadenceHelper] = useState(false);
 
@@ -205,6 +208,42 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
                 </button>
               );
             })}
+          </div>
+
+          {/* Auto-Fill Stems from Chord Progression */}
+          <div className="mt-3 pt-2.5 border-t border-zinc-800">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                Auto-Fill Stems from Chords
+              </span>
+              <span className="text-[9px] text-zinc-500">Generates starter pattern for full loop</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {STEM_ORDER.map((stemId) => {
+                const stem = section.stems[stemId];
+                const coaching = STEM_COACHING_TIPS[stemId];
+                const isSelectedStem = activeStemId === stemId;
+                return (
+                  <button
+                    key={stemId}
+                    onClick={() => autoFillStemFromChords(stemId)}
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] font-medium transition cursor-pointer ${
+                      isSelectedStem
+                        ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/50 text-cyan-200'
+                        : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-800 text-cyan-300'
+                    }`}
+                    title={`Generate a starter pattern for ${stem.name} matching your current chord progression`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: stem.color }}
+                    />
+                    <Wand2 className="w-3 h-3 shrink-0" />
+                    {coaching.autoLabel}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, Volume2, VolumeX, Wand2 } from 'lucide-react';
+import { Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import { InstrumentPresetId, STEM_ORDER } from '../types/daw';
 import { INSTRUMENT_PRESETS } from '../audio/synthBank';
@@ -8,7 +8,6 @@ import {
   getCustomInstruments,
   subscribeCustomInstruments,
 } from '../audio/customInstruments';
-import { STEM_COACHING_TIPS } from '../theory/musicTheory';
 
 export const StemSidebar: React.FC = () => {
   const project = useDawStore((s) => s.project);
@@ -20,7 +19,6 @@ export const StemSidebar: React.FC = () => {
   const setStemIntensityRange = useDawStore((s) => s.setStemIntensityRange);
   const toggleStemMute = useDawStore((s) => s.toggleStemMute);
   const toggleStemSolo = useDawStore((s) => s.toggleStemSolo);
-  const autoFillStemFromChords = useDawStore((s) => s.autoFillStemFromChords);
   const clearStemNotes = useDawStore((s) => s.clearStemNotes);
 
   const [applyAllStates, setApplyAllStates] = useState(false);
@@ -73,7 +71,6 @@ export const StemSidebar: React.FC = () => {
         {STEM_ORDER.map((stemId) => {
           const stem = section.stems[stemId];
           const isActive = activeStemId === stemId;
-          const coaching = STEM_COACHING_TIPS[stemId];
 
           return (
             <div
@@ -102,7 +99,7 @@ export const StemSidebar: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Mute / Solo */}
+                {/* Mute / Solo / Clear */}
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     onClick={(e) => {
@@ -131,6 +128,16 @@ export const StemSidebar: React.FC = () => {
                     title="Solo stem"
                   >
                     S
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      clearStemNotes(stemId);
+                    }}
+                    className="w-6 h-6 rounded flex items-center justify-center bg-zinc-900 hover:bg-rose-950/60 border border-zinc-800 text-zinc-500 hover:text-rose-300 transition cursor-pointer"
+                    title="Clear all notes in this stem"
+                  >
+                    <Trash2 className="w-3 h-3" />
                   </button>
                 </div>
               </div>
@@ -210,7 +217,7 @@ export const StemSidebar: React.FC = () => {
 
               {/* Vertical Intensity Entry Threshold */}
               <div
-                className="flex items-center gap-2 mb-2"
+                className="flex items-center gap-2"
                 onClick={(e) => e.stopPropagation()}
                 title="Intensity threshold where this stem fades in during Game State Simulation"
               >
@@ -227,28 +234,6 @@ export const StemSidebar: React.FC = () => {
                 <span className="text-[10px] font-mono text-emerald-400 w-8 text-right">
                   {Math.round(stem.intensityMin * 100)}%
                 </span>
-              </div>
-
-              {/* Beginner 1-Click Auto-Follow Chords + Clear */}
-              <div
-                className="flex items-center gap-1.5"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  onClick={() => autoFillStemFromChords(stemId)}
-                  className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-[10px] font-medium text-cyan-300 transition cursor-pointer"
-                  title="Generate a starter pattern for this stem that matches your current Chord Progression"
-                >
-                  <Wand2 className="w-3 h-3" />
-                  {coaching.autoLabel}
-                </button>
-                <button
-                  onClick={() => clearStemNotes(stemId)}
-                  className="p-1 rounded bg-zinc-900 hover:bg-rose-950/60 border border-zinc-800 text-zinc-500 hover:text-rose-300 transition cursor-pointer"
-                  title="Clear all notes in this stem"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
               </div>
             </div>
           );
