@@ -3,6 +3,7 @@ import {
   ChordEvent,
   DawProject,
   DrawingTool,
+  DRUM_LANES,
   InstrumentPresetId,
   MidiNote,
   PitchClass,
@@ -24,6 +25,7 @@ import {
   getBeatsPerBar,
   getScaleChordOptions,
   remapNotesToScale,
+  shiftMidiByScaleSteps,
 } from '../theory/musicTheory';
 import { audioEngine } from '../audio/audioEngine';
 
@@ -97,6 +99,7 @@ interface DawState {
   foldToScale: boolean;
   autoRemapOnKeyChange: boolean;
   qwertyOctave: number; // Base octave for QWERTY input (default 4)
+  selectedNoteIds: string[];
 
   // Live pressed notes (for UI visual feedback on piano roll & input dock)
   activeLiveMidis: number[];
@@ -198,7 +201,20 @@ interface DawState {
   // Notes
   addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[]) => void;
   updateNote: (stemId: StemId, noteId: string, patch: Partial<MidiNote>, commit?: boolean) => void;
+  moveNotesBatch: (
+    stemId: StemId,
+    updates: Array<{ id: string; startBeat: number; midi: number }>,
+    commit?: boolean,
+  ) => void;
   removeNote: (stemId: StemId, noteId: string) => void;
+  removeNotes: (stemId: StemId, noteIds: string[]) => void;
+  setSelectedNoteIds: (ids: string[]) => void;
+  shiftNotesPitch: (
+    stemId: StemId,
+    noteIds: string[] | null,
+    delta: number,
+    mode: 'scale' | 'semitone',
+  ) => void;
   pushUndoSnapshot: () => void;
   commitProjectChanges: () => void;
   undo: () => void;
@@ -251,6 +267,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   foldToScale: false,
   autoRemapOnKeyChange: true,
   qwertyOctave: 4,
+  selectedNoteIds: [],
 
   activeLiveMidis: [],
 
@@ -315,7 +332,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     audioEngine.cancelPendingTransition();
     const nextProject = { ...prev, activeSectionId: sectionId };
     saveProjectToStorage(nextProject);
-    set({ project: nextProject });
+    set({ project: nextProject, selectedNoteIds: [] });
     syncAudio(nextProject);
   },
 
@@ -569,7 +586,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       const section = state.getActiveSection();
       const targetStem = section.stems[stemId];
       const nextTool = targetStem?.isDrum && state.tool === 'arp' ? 'pen' : state.tool;
-      return { activeStemId: stemId, tool: nextTool };
+      return { activeStemId: stemId, tool: nextTool, selectedNoteIds: [] };
     }),
 
   setBpm: (bpm) => {
@@ -909,6 +926,30 @@ export const useDawStore = create<DawState>((set, get) => ({
     }
   },
 
+  moveNotesBatch: (stemId, updates, commit = true) => {
+    if (updates.length === 0) return;
+    const updateMap = new Map(updates.map((u) => [u.id, u]));
+    const prev = get().project;
+    const nextProject = updateActiveSection(prev, (sec) => ({
+      ...sec,
+      stems: {
+        ...sec.stems,
+        [stemId]: {
+          ...sec.stems[stemId],
+          notes: sec.stems[stemId].notes.map((n) => {
+            const u = updateMap.get(n.id);
+            return u ? { ...n, startBeat: u.startBeat, midi: u.midi } : n;
+          }),
+        },
+      },
+    }));
+    set({ project: nextProject });
+    if (commit) {
+      saveProjectToStorage(nextProject);
+      syncAudio(nextProject);
+    }
+  },
+
   pushUndoSnapshot: () =>
     set((state) => ({
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
@@ -929,6 +970,75 @@ export const useDawStore = create<DawState>((set, get) => ({
         [stemId]: {
           ...sec.stems[stemId],
           notes: sec.stems[stemId].notes.filter((n) => n.id !== noteId),
+        },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: state.selectedNoteIds.filter((id) => id !== noteId),
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  removeNotes: (stemId, noteIds) => {
+    if (noteIds.length === 0) return;
+    const toRemove = new Set(noteIds);
+    const prev = get().project;
+    const nextProject = updateActiveSection(prev, (sec) => ({
+      ...sec,
+      stems: {
+        ...sec.stems,
+        [stemId]: {
+          ...sec.stems[stemId],
+          notes: sec.stems[stemId].notes.filter((n) => !toRemove.has(n.id)),
+        },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: state.selectedNoteIds.filter((id) => !toRemove.has(id)),
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  setSelectedNoteIds: (selectedNoteIds) => set({ selectedNoteIds }),
+
+  shiftNotesPitch: (stemId, noteIds, delta, mode) => {
+    if (delta === 0) return;
+    const prev = get().project;
+    const activeSec = get().getActiveSection();
+    const stem = activeSec.stems[stemId];
+    if (!stem || stem.notes.length === 0) return;
+
+    const targetSet = noteIds && noteIds.length > 0 ? new Set(noteIds) : null;
+    const drumMidis = DRUM_LANES.map((l) => l.midi);
+
+    const nextProject = updateActiveSection(prev, (sec) => ({
+      ...sec,
+      stems: {
+        ...sec.stems,
+        [stemId]: {
+          ...sec.stems[stemId],
+          notes: sec.stems[stemId].notes.map((n) => {
+            if (targetSet && !targetSet.has(n.id)) return n;
+            if (stem.isDrum) {
+              const curIdx = drumMidis.indexOf(n.midi);
+              if (curIdx === -1) return n;
+              // Visual up (delta > 0) moves toward lane 0; visual down (delta < 0) moves toward last lane
+              const step = delta > 0 ? -1 : 1;
+              const nextIdx = Math.max(0, Math.min(drumMidis.length - 1, curIdx + step));
+              return { ...n, midi: drumMidis[nextIdx] };
+            }
+            const nextMidi =
+              mode === 'scale'
+                ? shiftMidiByScaleSteps(n.midi, sec.root, sec.scaleId, delta, 36, 84)
+                : Math.max(36, Math.min(84, n.midi + delta));
+            return { ...n, midi: nextMidi };
+          }),
         },
       },
     }));
