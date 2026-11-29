@@ -35,6 +35,8 @@ class DawAudioEngine {
   private initialized = false;
   private masterLimiter: Tone.Limiter | null = null;
   private masterGain: Tone.Volume | null = null;
+  private loopDuckBus: Tone.Volume | null = null;
+  private duckRestoreTimer: number | null = null;
   private voices: Partial<Record<StemId, SynthVoiceWrapper>> = {};
   private stingerVoices: Partial<Record<StemId, SynthVoiceWrapper>> = {};
   private previewVoice: Tone.PolySynth | null = null;
@@ -75,9 +77,25 @@ class DawAudioEngine {
       this.masterLimiter = new Tone.Limiter(-1.5).toDestination();
       this.masterGain = new Tone.Volume(this.masterVolumeDb).connect(this.masterLimiter);
       this.masterGain.mute = this.masterMuted;
+      this.loopDuckBus = new Tone.Volume(0).connect(this.masterGain);
       this.initialized = true;
     }
     return this.masterGain;
+  }
+
+  private ensureLoopDuckBus(): Tone.Volume {
+    this.ensureMasterBus();
+    if (!this.loopDuckBus) {
+      this.loopDuckBus = new Tone.Volume(0).connect(this.ensureMasterBus());
+    }
+    return this.loopDuckBus;
+  }
+
+  private clearDuckTimer(): void {
+    if (this.duckRestoreTimer !== null) {
+      window.clearTimeout(this.duckRestoreTimer);
+      this.duckRestoreTimer = null;
+    }
   }
 
   setMasterVolume(volumeDb: number, muted: boolean): void {
@@ -105,7 +123,7 @@ class DawAudioEngine {
   }
 
   private getOrCreateVoice(stemId: StemId, presetId: InstrumentPresetId): SynthVoiceWrapper {
-    const master = this.ensureMasterBus();
+    const loopBus = this.ensureLoopDuckBus();
     const existing = this.voices[stemId];
     if (existing && existing.presetId === presetId) {
       return existing;
@@ -114,7 +132,7 @@ class DawAudioEngine {
       existing.releaseAll();
       existing.dispose();
     }
-    const voice = createInstrumentVoice(presetId, master);
+    const voice = createInstrumentVoice(presetId, loopBus);
     this.voices[stemId] = voice;
     return voice;
   }
@@ -362,23 +380,57 @@ class DawAudioEngine {
     };
   }
 
-  /** Plays a one-shot stinger section on dedicated voices without touching the loop's stem mixer. */
+  /**
+   * Plays a one-shot stinger section on dedicated voices:
+   * - Respects stem Mute/Solo inside the stinger
+   * - Snaps to the next beat when the background loop is playing
+   * - Smoothly ducks the background loop (-9 dB) while the stinger plays, then fades it back up
+   */
   async playStinger(stingerSection: SongSection, bpm: number): Promise<void> {
     await this.ensureStarted();
     const secPerBeat = 60 / bpm;
-    const now = Tone.now() + 0.02;
+    const transport = Tone.getTransport();
+    const isLoopPlaying = transport.state === 'started';
+
+    let startOffsetSec = 0.02;
+    if (isLoopPlaying) {
+      const curBeat = this.getCurrentBeat();
+      const frac = curBeat - Math.floor(curBeat);
+      const beatsUntilNextBeat = frac < 0.05 ? 0 : 1 - frac;
+      startOffsetSec = Math.max(0.02, beatsUntilNextBeat * secPerBeat);
+    }
+
+    const baseTime = Tone.now() + startOffsetSec;
+    const anySolo = STEM_ORDER.some((id) => stingerSection.stems[id].solo);
+    let maxEndSec = 0;
 
     for (const stemId of STEM_ORDER) {
       const stem = stingerSection.stems[stemId];
       if (!stem || stem.notes.length === 0) continue;
+      const audible = anySolo ? stem.solo : !stem.muted;
+      if (!audible) continue;
+
       const voice = this.getOrCreateStingerVoice(stemId, stem.instrumentId);
       voice.output.mute = false;
       voice.output.volume.value = stem.volumeDb;
       for (const note of stem.notes) {
-        const startTime = now + note.startBeat * secPerBeat;
+        const noteOffsetSec = note.startBeat * secPerBeat;
         const durSec = Math.max(0.08, note.durationBeats * secPerBeat);
-        voice.triggerAttackRelease(note.midi, durSec, startTime, note.velocity);
+        voice.triggerAttackRelease(note.midi, durSec, baseTime + noteOffsetSec, note.velocity);
+        maxEndSec = Math.max(maxEndSec, noteOffsetSec + durSec);
       }
+    }
+
+    // Gently duck the background loop while the stinger plays, then restore smoothly
+    if (isLoopPlaying && maxEndSec > 0) {
+      const duckBus = this.ensureLoopDuckBus();
+      this.clearDuckTimer();
+      duckBus.volume.rampTo(-9, 0.06, Math.max(Tone.now(), baseTime - 0.02));
+      const restoreDelayMs = Math.max(120, Math.round((startOffsetSec + maxEndSec) * 1000));
+      this.duckRestoreTimer = window.setTimeout(() => {
+        this.duckRestoreTimer = null;
+        this.loopDuckBus?.volume.rampTo(0, 0.35);
+      }, restoreDelayMs);
     }
   }
 
@@ -427,6 +479,8 @@ class DawAudioEngine {
 
   stop(): void {
     this.cancelPendingTransition();
+    this.clearDuckTimer();
+    this.loopDuckBus?.volume.rampTo(0, 0.05);
     const transport = Tone.getTransport();
     transport.stop();
     this.seekBeat = 0;
