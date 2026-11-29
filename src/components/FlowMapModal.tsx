@@ -82,8 +82,8 @@ export const FlowMapModal: React.FC = () => {
   const mainFlowSections = [...intros, ...loops, ...outros];
 
   // Layout coordinates for clean left-to-right visual flowchart SVG
-  const CARD_W = 205;
-  const CARD_H = 124;
+  const CARD_W = 236;
+  const CARD_H = 128;
   const COL_GAP = 56;
   const ROW_GAP = 32;
   const PAD_X = 28;
@@ -533,12 +533,14 @@ export const FlowMapModal: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-1 text-[10px]">
+                    <div
+                      className="flex items-center justify-between gap-1 text-[10px] min-w-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <select
                         value={role}
-                        onClick={(e) => e.stopPropagation()}
                         onChange={(e) => handleRoleChange(sec, e.target.value as SectionRole)}
-                        className={`rounded px-1.5 py-0.5 font-semibold focus:outline-none cursor-pointer ${meta.badge}`}
+                        className={`shrink-0 rounded px-1.5 py-0.5 font-semibold focus:outline-none cursor-pointer ${meta.badge}`}
                       >
                         <option value="intro" className="bg-zinc-900 text-amber-200">
                           Intro
@@ -550,8 +552,8 @@ export const FlowMapModal: React.FC = () => {
                           Ending
                         </option>
                       </select>
-                      <div className="flex items-center gap-1 font-mono text-zinc-400">
-                        <span>{sec.bars}b·</span>
+                      <div className="flex items-center gap-1 font-mono text-zinc-400 min-w-0">
+                        <span className="shrink-0">{sec.bars}b·</span>
                         <select
                           value={sec.transitionQuantization ?? 'next_bar'}
                           onChange={(e) =>
@@ -563,7 +565,7 @@ export const FlowMapModal: React.FC = () => {
                             )
                           }
                           title="Enter on: quantization boundary when switching into this state"
-                          className="bg-zinc-950/80 border border-zinc-800 hover:border-zinc-600 rounded px-1 py-0.5 text-[9px] text-zinc-200 focus:outline-none cursor-pointer"
+                          className="min-w-0 max-w-[106px] truncate bg-zinc-950/80 border border-zinc-800 hover:border-zinc-600 rounded px-1 py-0.5 text-[9px] text-zinc-200 focus:outline-none cursor-pointer"
                         >
                           {(Object.keys(TRANSITION_RULE_LABELS) as TransitionQuantization[]).map(
                             (q) => (
