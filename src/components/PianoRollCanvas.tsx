@@ -6,7 +6,9 @@ import {
   getChordMidiVoicing,
   getNoteRole,
   getScaleMidiNotes,
+  getScaleStepDelta,
   midiToNoteName,
+  shiftMidiByScaleSteps,
   snapMidiToScale,
 } from '../theory/musicTheory';
 import { DRUM_LANES, MidiNote, STEM_ORDER } from '../types/daw';
@@ -19,19 +21,36 @@ const DRUM_ROW_HEIGHT = 46;
 const MIN_MIDI = 36; // C2
 const MAX_MIDI = 84; // C6
 
+interface MoveNoteSnapshot {
+  id: string;
+  startBeat: number;
+  midi: number;
+  durationBeats: number;
+}
+
 type DragMode =
   | null
   | { type: 'draw'; midi: number; startBeat: number; endBeat: number }
   | { type: 'arp'; lastStepBeat: number; arpIndex: number }
   | {
       type: 'move';
-      noteId: string;
+      anchorId: string;
+      anchorStartBeat: number;
+      anchorMidi: number;
       offsetBeat: number;
-      durationBeats: number;
       lastBeat: number;
       lastMidi: number;
+      initialNotes: MoveNoteSnapshot[];
       didMutate: boolean;
       deleteOnClick: boolean;
+    }
+  | {
+      type: 'marquee';
+      startX: number;
+      startY: number;
+      curX: number;
+      curY: number;
+      baseSelectedIds: string[];
     }
   | {
       type: 'resize';
@@ -54,10 +73,13 @@ export const PianoRollCanvas: React.FC = () => {
   const foldToScale = useDawStore((s) => s.foldToScale);
   const activeLiveMidis = useDawStore((s) => s.activeLiveMidis);
   const highlightedLegendTier = useDawStore((s) => s.highlightedLegendTier);
+  const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
 
   const addNotes = useDawStore((s) => s.addNotes);
   const updateNote = useDawStore((s) => s.updateNote);
+  const moveNotesBatch = useDawStore((s) => s.moveNotesBatch);
   const removeNote = useDawStore((s) => s.removeNote);
+  const setSelectedNoteIds = useDawStore((s) => s.setSelectedNoteIds);
   const pushUndoSnapshot = useDawStore((s) => s.pushUndoSnapshot);
   const commitProjectChanges = useDawStore((s) => s.commitProjectChanges);
   const markAudioUnlocked = useDawStore((s) => s.markAudioUnlocked);
@@ -316,6 +338,7 @@ export const PianoRollCanvas: React.FC = () => {
       }
 
       // Active stem notes
+      const selectedSet = new Set(selectedNoteIds);
       for (const n of activeStem.notes) {
         const rowIdx = midiToRowIdx.get(n.midi) ?? -1;
         if (rowIdx === -1) continue;
@@ -346,6 +369,15 @@ export const PianoRollCanvas: React.FC = () => {
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
         ctx.fillRect(nx + 2, ny + 1, Math.max(2, nw - 4), 2);
 
+        // Selected note crisp outline
+        if (selectedSet.has(n.id)) {
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(nx + 0.5, ny + 0.5, nw - 1, nh - 1, 4);
+          ctx.stroke();
+        }
+
         // Note label inside wider notes
         if (nw >= 26 && !activeStem.isDrum) {
           ctx.fillStyle = '#09090b';
@@ -371,6 +403,20 @@ export const PianoRollCanvas: React.FC = () => {
           ctx.fill();
           ctx.stroke();
         }
+      }
+
+      // Marquee box-selection rectangle
+      if (dragRef.current?.type === 'marquee') {
+        const m = dragRef.current;
+        const rx = Math.min(m.startX, m.curX);
+        const ry = Math.min(m.startY, m.curY);
+        const rw = Math.abs(m.curX - m.startX);
+        const rh = Math.abs(m.curY - m.startY);
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
       }
 
       // 60 FPS Playhead line + draggable top handle
@@ -509,7 +555,69 @@ export const PianoRollCanvas: React.FC = () => {
     quantizeGrid,
     activeLiveMidis,
     highlightedLegendTier,
+    selectedNoteIds,
   ]);
+
+  // Keyboard shortcuts for multi-note selection & pitch shifting
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const state = useDawStore.getState();
+      if (
+        state.presetModalOpen ||
+        state.instrumentModalOpen ||
+        state.exportModalOpen ||
+        state.flowMapOpen
+      ) {
+        return;
+      }
+
+      const stem = state.getActiveSection().stems[state.activeStemId];
+      if (!stem) return;
+
+      // Ctrl/Cmd + A: select all notes in active stem
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        state.setSelectedNoteIds(stem.notes.map((n) => n.id));
+        return;
+      }
+
+      if (e.key === 'Escape' && state.selectedNoteIds.length > 0) {
+        state.setSelectedNoteIds([]);
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedNoteIds.length > 0) {
+        e.preventDefault();
+        state.removeNotes(state.activeStemId, state.selectedNoteIds);
+        return;
+      }
+
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && state.selectedNoteIds.length > 0) {
+        e.preventDefault();
+        const dir = e.key === 'ArrowUp' ? 1 : -1;
+        if (e.shiftKey && !stem.isDrum) {
+          state.shiftNotesPitch(state.activeStemId, state.selectedNoteIds, dir * 12, 'semitone');
+        } else {
+          const mode = !stem.isDrum && state.scaleLock ? 'scale' : 'semitone';
+          state.shiftNotesPitch(state.activeStemId, state.selectedNoteIds, dir, mode);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Render on-demand when idle; run 60 FPS playhead loop only while playing
   useEffect(() => {
@@ -580,19 +688,62 @@ export const PianoRollCanvas: React.FC = () => {
             didMutate: false,
           };
         } else {
+          const isAlreadySelected = selectedNoteIds.includes(hit.note.id);
+          let moveIds: string[];
+          if (e.shiftKey) {
+            if (isAlreadySelected) {
+              setSelectedNoteIds(selectedNoteIds.filter((id) => id !== hit.note.id));
+              return;
+            }
+            moveIds = [...selectedNoteIds, hit.note.id];
+            setSelectedNoteIds(moveIds);
+          } else if (isAlreadySelected) {
+            moveIds = selectedNoteIds;
+          } else {
+            moveIds = [hit.note.id];
+            setSelectedNoteIds(moveIds);
+          }
+
+          const moveSet = new Set(moveIds);
+          const initialNotes: MoveNoteSnapshot[] = activeStem.notes
+            .filter((n) => moveSet.has(n.id))
+            .map((n) => ({
+              id: n.id,
+              startBeat: n.startBeat,
+              midi: n.midi,
+              durationBeats: n.durationBeats,
+            }));
+
           void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, hit.note.midi, 0.22, 0.82);
           dragRef.current = {
             type: 'move',
-            noteId: hit.note.id,
+            anchorId: hit.note.id,
+            anchorStartBeat: hit.note.startBeat,
+            anchorMidi: hit.note.midi,
             offsetBeat: pos.beat - hit.note.startBeat,
-            durationBeats: hit.note.durationBeats,
             lastBeat: hit.note.startBeat,
             lastMidi: hit.note.midi,
+            initialNotes,
             didMutate: false,
             deleteOnClick: false,
           };
           renderCanvas();
         }
+      } else {
+        // Click/drag empty space in Select mode: start marquee box-selection
+        const baseSelectedIds = e.shiftKey ? [...selectedNoteIds] : [];
+        if (!e.shiftKey && selectedNoteIds.length > 0) {
+          setSelectedNoteIds([]);
+        }
+        dragRef.current = {
+          type: 'marquee',
+          startX: pos.x,
+          startY: pos.y,
+          curX: pos.x,
+          curY: pos.y,
+          baseSelectedIds,
+        };
+        renderCanvas();
       }
       return;
     }
@@ -622,16 +773,28 @@ export const PianoRollCanvas: React.FC = () => {
           didMutate: false,
         };
       } else {
+        const isMultiSelected = selectedNoteIds.length > 1 && selectedNoteIds.includes(hit.note.id);
+        const moveSet = new Set(isMultiSelected ? selectedNoteIds : [hit.note.id]);
+        const initialNotes: MoveNoteSnapshot[] = activeStem.notes
+          .filter((n) => moveSet.has(n.id))
+          .map((n) => ({
+            id: n.id,
+            startBeat: n.startBeat,
+            midi: n.midi,
+            durationBeats: n.durationBeats,
+          }));
         void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, hit.note.midi, 0.22, 0.82);
         dragRef.current = {
           type: 'move',
-          noteId: hit.note.id,
+          anchorId: hit.note.id,
+          anchorStartBeat: hit.note.startBeat,
+          anchorMidi: hit.note.midi,
           offsetBeat: pos.beat - hit.note.startBeat,
-          durationBeats: hit.note.durationBeats,
           lastBeat: hit.note.startBeat,
           lastMidi: hit.note.midi,
+          initialNotes,
           didMutate: false,
-          deleteOnClick: true,
+          deleteOnClick: !isMultiSelected,
         };
         renderCanvas();
       }
@@ -692,6 +855,31 @@ export const PianoRollCanvas: React.FC = () => {
       return;
     }
 
+    if (drag.type === 'marquee') {
+      drag.curX = pos.x;
+      drag.curY = pos.y;
+      const rx1 = Math.min(drag.startX, drag.curX);
+      const rx2 = Math.max(drag.startX, drag.curX);
+      const ry1 = Math.min(drag.startY, drag.curY);
+      const ry2 = Math.max(drag.startY, drag.curY);
+
+      const nextSelected = new Set<string>(drag.baseSelectedIds);
+      for (const n of activeStem.notes) {
+        const rowIdx = midiToRowIdx.get(n.midi) ?? -1;
+        if (rowIdx === -1) continue;
+        const nx1 = KEY_GUTTER_WIDTH + n.startBeat * BEAT_WIDTH_PX - scrollLeft;
+        const nx2 = nx1 + Math.max(8, n.durationBeats * BEAT_WIDTH_PX - 2);
+        const ny1 = rowIdx * rowHeight - scrollTop + 2;
+        const ny2 = ny1 + (rowHeight - 4);
+        if (nx2 >= rx1 && nx1 <= rx2 && ny2 >= ry1 && ny1 <= ry2) {
+          nextSelected.add(n.id);
+        }
+      }
+      setSelectedNoteIds(Array.from(nextSelected));
+      renderCanvas();
+      return;
+    }
+
     if (drag.type === 'draw') {
       const nextMidi =
         !activeStem.isDrum && scaleLock && !e.altKey
@@ -722,18 +910,23 @@ export const PianoRollCanvas: React.FC = () => {
         updateNote(activeStemId, drag.noteId, { durationBeats: nextDur }, false);
       }
     } else if (drag.type === 'move') {
-      const maxStartBeat = Math.max(0, totalBeats - drag.durationBeats);
-      const nextBeat = Math.max(
-        0,
-        Math.min(
-          maxStartBeat,
-          Math.round((pos.beat - drag.offsetBeat) / quantizeGrid) * quantizeGrid,
-        ),
-      );
+      const rawAnchorBeat = Math.round((pos.beat - drag.offsetBeat) / quantizeGrid) * quantizeGrid;
+      let beatDelta = rawAnchorBeat - drag.anchorStartBeat;
+      // Clamp beatDelta so every note in the selection stays within [0, totalBeats - durationBeats]
+      let minAllowedDelta = -Infinity;
+      let maxAllowedDelta = Infinity;
+      for (const n of drag.initialNotes) {
+        minAllowedDelta = Math.max(minAllowedDelta, -n.startBeat);
+        maxAllowedDelta = Math.min(maxAllowedDelta, totalBeats - n.durationBeats - n.startBeat);
+      }
+      beatDelta = Math.max(minAllowedDelta, Math.min(maxAllowedDelta, beatDelta));
+      const nextBeat = drag.anchorStartBeat + beatDelta;
+
       const nextMidi =
         !activeStem.isDrum && scaleLock && !e.altKey
           ? snapMidiToScale(pos.rawMidi, section.root, section.scaleId)
           : pos.rawMidi;
+
       if (nextBeat !== drag.lastBeat || nextMidi !== drag.lastMidi) {
         if (!drag.didMutate) {
           pushUndoSnapshot();
@@ -744,7 +937,44 @@ export const PianoRollCanvas: React.FC = () => {
         }
         drag.lastBeat = nextBeat;
         drag.lastMidi = nextMidi;
-        updateNote(activeStemId, drag.noteId, { startBeat: nextBeat, midi: nextMidi }, false);
+
+        const useScaleSteps = !activeStem.isDrum && scaleLock && !e.altKey;
+        const scaleStepDelta = useScaleSteps
+          ? getScaleStepDelta(drag.anchorMidi, nextMidi, section.root, section.scaleId, MIN_MIDI, MAX_MIDI)
+          : 0;
+        const semitoneDelta = nextMidi - drag.anchorMidi;
+        const anchorRowIdx = midiToRowIdx.get(drag.anchorMidi) ?? -1;
+        const nextRowIdx = midiToRowIdx.get(nextMidi) ?? -1;
+        const drumRowDelta = anchorRowIdx !== -1 && nextRowIdx !== -1 ? nextRowIdx - anchorRowIdx : 0;
+
+        const updates = drag.initialNotes.map((n) => {
+          let movedMidi = n.midi;
+          if (activeStem.isDrum) {
+            const origIdx = midiToRowIdx.get(n.midi) ?? -1;
+            if (origIdx !== -1) {
+              const clampedIdx = Math.max(0, Math.min(displayedMidis.length - 1, origIdx + drumRowDelta));
+              movedMidi = displayedMidis[clampedIdx];
+            }
+          } else if (useScaleSteps) {
+            movedMidi = shiftMidiByScaleSteps(
+              n.midi,
+              section.root,
+              section.scaleId,
+              scaleStepDelta,
+              MIN_MIDI,
+              MAX_MIDI,
+            );
+          } else {
+            movedMidi = Math.max(MIN_MIDI, Math.min(MAX_MIDI, n.midi + semitoneDelta));
+          }
+          return {
+            id: n.id,
+            startBeat: n.startBeat + beatDelta,
+            midi: movedMidi,
+          };
+        });
+
+        moveNotesBatch(activeStemId, updates, false);
       }
     } else if (drag.type === 'arp' && !activeStem.isDrum) {
       if (snappedBeat !== drag.lastStepBeat) {
@@ -784,7 +1014,7 @@ export const PianoRollCanvas: React.FC = () => {
       if (drag.didMutate) {
         commitProjectChanges();
       } else if (drag.deleteOnClick) {
-        removeNote(activeStemId, drag.noteId);
+        removeNote(activeStemId, drag.anchorId);
       }
     } else if (drag?.type === 'resize' && drag.didMutate) {
       commitProjectChanges();

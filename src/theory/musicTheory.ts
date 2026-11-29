@@ -176,6 +176,52 @@ export function getScaleMidiNotes(
   return result;
 }
 
+function findClosestScaleIndex(scaleMidis: number[], midi: number): number {
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < scaleMidis.length; i++) {
+    const dist = Math.abs(scaleMidis[i] - midi);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/** Shifts a MIDI note by `deltaSteps` scale steps within [minMidi, maxMidi]. */
+export function shiftMidiByScaleSteps(
+  midi: number,
+  root: PitchClass,
+  scaleId: ScaleId,
+  deltaSteps: number,
+  minMidi = 36,
+  maxMidi = 84,
+): number {
+  if (deltaSteps === 0) return Math.max(minMidi, Math.min(maxMidi, midi));
+  const scaleMidis = getScaleMidiNotes(root, scaleId, minMidi, maxMidi);
+  if (scaleMidis.length === 0) return Math.max(minMidi, Math.min(maxMidi, midi + deltaSteps));
+  const idx = findClosestScaleIndex(scaleMidis, snapMidiToScale(midi, root, scaleId));
+  const nextIdx = Math.max(0, Math.min(scaleMidis.length - 1, idx + deltaSteps));
+  return scaleMidis[nextIdx];
+}
+
+/** Computes the signed scale-step distance between two MIDI notes. */
+export function getScaleStepDelta(
+  fromMidi: number,
+  toMidi: number,
+  root: PitchClass,
+  scaleId: ScaleId,
+  minMidi = 36,
+  maxMidi = 84,
+): number {
+  const scaleMidis = getScaleMidiNotes(root, scaleId, minMidi, maxMidi);
+  if (scaleMidis.length === 0) return toMidi - fromMidi;
+  const fromIdx = findClosestScaleIndex(scaleMidis, snapMidiToScale(fromMidi, root, scaleId));
+  const toIdx = findClosestScaleIndex(scaleMidis, snapMidiToScale(toMidi, root, scaleId));
+  return toIdx - fromIdx;
+}
+
 /**
  * Maps a scale degree index (0..N, can be negative) starting at a base octave
  * to an exact MIDI pitch in the active scale.

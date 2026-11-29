@@ -7,6 +7,7 @@ import {
   Pencil,
   Sparkles,
   Unlock,
+  X,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import { DrawingTool, QuantizeGrid } from '../types/daw';
@@ -16,19 +17,23 @@ export const PianoRollToolbar: React.FC = () => {
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
   const scaleLock = useDawStore((s) => s.scaleLock);
   const foldToScale = useDawStore((s) => s.foldToScale);
+  const activeStemId = useDawStore((s) => s.activeStemId);
   const activeStem = useDawStore((s) => s.getActiveSection().stems[s.activeStemId]);
+  const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
 
   const setTool = useDawStore((s) => s.setTool);
   const setQuantizeGrid = useDawStore((s) => s.setQuantizeGrid);
   const setScaleLock = useDawStore((s) => s.setScaleLock);
   const setFoldToScale = useDawStore((s) => s.setFoldToScale);
+  const setSelectedNoteIds = useDawStore((s) => s.setSelectedNoteIds);
+  const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
 
   const tools: { id: DrawingTool; label: string; icon: React.ReactNode; hint: string }[] = [
     {
       id: 'pen',
       label: 'Scale Pen',
       icon: <Pencil className="w-3.5 h-3.5" />,
-      hint: 'Click/drag to draw notes (snaps to scale when Scale-Lock is ON; hold Alt to bypass)',
+      hint: 'Click/drag to draw notes; drag existing notes to move (snaps to scale when Scale-Lock is ON; hold Alt to bypass)',
     },
     {
       id: 'arp',
@@ -38,9 +43,9 @@ export const PianoRollToolbar: React.FC = () => {
     },
     {
       id: 'select',
-      label: 'Move / Resize',
+      label: 'Select / Move',
       icon: <MousePointer2 className="w-3.5 h-3.5" />,
-      hint: 'Drag notes to move, drag right edge to resize, right-click to delete',
+      hint: 'Drag empty space to box-select notes, drag any selected note to move as a group, Arrow Up/Down to shift, Delete to remove',
     },
     {
       id: 'erase',
@@ -56,10 +61,15 @@ export const PianoRollToolbar: React.FC = () => {
     { value: 0.25, label: '1/16' },
   ];
 
+  const targetIds = selectedNoteIds.length > 0 ? selectedNoteIds : null;
+  const shiftTargetLabel =
+    selectedNoteIds.length > 0 ? `${selectedNoteIds.length} selected note(s)` : 'all notes in stem';
+  const stepMode = !activeStem.isDrum && scaleLock ? 'scale' : 'semitone';
+
   return (
     <div className="px-3 py-1.5 bg-zinc-900/90 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 select-none">
       {/* Drawing Tools */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 flex-wrap">
         {tools.map((t) => {
           const disabled = t.id === 'arp' && activeStem.isDrum;
           return (
@@ -79,6 +89,61 @@ export const PianoRollToolbar: React.FC = () => {
             </button>
           );
         })}
+
+        {/* Pitch Shift Controls (shifts selected notes, or whole stem if none selected) */}
+        <div
+          className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[11px] ml-1"
+          title={`Shift ${shiftTargetLabel} up or down (Arrow Up/Down, Shift+Arrow for octave)`}
+        >
+          <span className="text-[10px] uppercase text-zinc-500 pr-1">Shift</span>
+          {!activeStem.isDrum && (
+            <button
+              disabled={activeStem.notes.length === 0}
+              onClick={() => shiftNotesPitch(activeStemId, targetIds, -12, 'semitone')}
+              className="px-1.5 py-0.5 rounded font-mono text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+              title={`Shift ${shiftTargetLabel} down 1 octave`}
+            >
+              -Oct
+            </button>
+          )}
+          <button
+            disabled={activeStem.notes.length === 0}
+            onClick={() => shiftNotesPitch(activeStemId, targetIds, -1, stepMode)}
+            className="px-1.5 py-0.5 rounded font-mono text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+            title={`Shift ${shiftTargetLabel} down 1 ${stepMode === 'scale' ? 'scale step' : 'row'}`}
+          >
+            -1
+          </button>
+          <button
+            disabled={activeStem.notes.length === 0}
+            onClick={() => shiftNotesPitch(activeStemId, targetIds, 1, stepMode)}
+            className="px-1.5 py-0.5 rounded font-mono text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+            title={`Shift ${shiftTargetLabel} up 1 ${stepMode === 'scale' ? 'scale step' : 'row'}`}
+          >
+            +1
+          </button>
+          {!activeStem.isDrum && (
+            <button
+              disabled={activeStem.notes.length === 0}
+              onClick={() => shiftNotesPitch(activeStemId, targetIds, 12, 'semitone')}
+              className="px-1.5 py-0.5 rounded font-mono text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+              title={`Shift ${shiftTargetLabel} up 1 octave`}
+            >
+              +Oct
+            </button>
+          )}
+        </div>
+
+        {selectedNoteIds.length > 0 && (
+          <button
+            onClick={() => setSelectedNoteIds([])}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-500/50 text-cyan-200 text-[10px] font-semibold hover:bg-cyan-500/30 cursor-pointer transition"
+            title="Clear note selection (Esc)"
+          >
+            {selectedNoteIds.length} sel
+            <X className="w-2.5 h-2.5" />
+          </button>
+        )}
       </div>
 
       {/* Right: Grid Snap + Beginner Guardrails */}
