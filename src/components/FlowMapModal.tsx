@@ -406,23 +406,25 @@ export const FlowMapModal: React.FC = () => {
                 <defs>
                   <marker
                     id="arrow-auto"
-                    markerWidth="8"
-                    markerHeight="8"
-                    refX="7"
-                    refY="4"
+                    markerUnits="userSpaceOnUse"
+                    markerWidth="10"
+                    markerHeight="10"
+                    refX="0"
+                    refY="5"
                     orient="auto"
                   >
-                    <path d="M0,1 L7,4 L0,7 Z" fill="#f59e0b" />
+                    <path d="M0,1 L9,5 L0,9 Z" fill="#f59e0b" />
                   </marker>
                   <marker
                     id="arrow-branch"
-                    markerWidth="8"
-                    markerHeight="8"
-                    refX="7"
-                    refY="4"
+                    markerUnits="userSpaceOnUse"
+                    markerWidth="10"
+                    markerHeight="10"
+                    refX="0"
+                    refY="5"
                     orient="auto"
                   >
-                    <path d="M0,1 L7,4 L0,7 Z" fill="#22d3ee" />
+                    <path d="M0,1.5 L8,5 L0,8.5 Z" fill="#22d3ee" />
                   </marker>
                 </defs>
 
@@ -433,14 +435,20 @@ export const FlowMapModal: React.FC = () => {
                   const to = nodePositions.get(sec.nextSectionId);
                   if (!from || !to) return null;
 
+                  const ARROW_LEN = 9;
                   const sameCol = from.x === to.x;
-                  const x1 = sameCol ? from.x + CARD_W : from.x + CARD_W;
+                  const rightToLeft = !sameCol && from.x > to.x;
+                  const x1 = rightToLeft ? from.x : from.x + CARD_W;
                   const y1 = from.y + CARD_H / 2;
-                  const x2 = sameCol ? to.x + CARD_W : to.x;
+                  const x2 = sameCol
+                    ? to.x + CARD_W + ARROW_LEN
+                    : rightToLeft
+                      ? to.x + CARD_W + ARROW_LEN
+                      : to.x - ARROW_LEN;
                   const y2 = to.y + CARD_H / 2;
 
                   const d = sameCol
-                    ? `M ${x1} ${y1} C ${x1 + 36} ${y1}, ${x2 + 36} ${y2}, ${x2} ${y2}`
+                    ? `M ${x1} ${y1} C ${x1 + 38} ${y1}, ${x2 + 32} ${y2}, ${x2} ${y2}`
                     : `M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`;
 
                   return (
@@ -471,7 +479,7 @@ export const FlowMapModal: React.FC = () => {
                         x1={x}
                         y1={y1}
                         x2={x}
-                        y2={y2 - 2}
+                        y2={y2 - 9}
                         stroke="#22d3ee"
                         strokeOpacity="0.45"
                         strokeWidth="1.5"
