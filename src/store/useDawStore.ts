@@ -1076,20 +1076,31 @@ export const useDawStore = create<DawState>((set, get) => ({
 }));
 
 // Wire automatic Intro -> Next Section and Outro -> Stop flow transitions
-audioEngine.setAutoFlowHandler((action) => {
+audioEngine.setAutoFlowHandler((action, exactTime) => {
   const state = useDawStore.getState();
   if (!state.isPlaying) return;
   if (action === 'stop') {
-    state.stopPlayback();
+    audioEngine.scheduleUiAt(exactTime, () => {
+      if (useDawStore.getState().isPlaying) {
+        useDawStore.getState().stopPlayback();
+      }
+    });
     return;
   }
   const target = state.project.sections.find((s) => s.id === action);
   if (!target) {
-    state.stopPlayback();
+    audioEngine.scheduleUiAt(exactTime, () => {
+      useDawStore.getState().stopPlayback();
+    });
     return;
   }
   const nextProject = { ...state.project, activeSectionId: target.id };
-  saveProjectToStorage(nextProject);
-  useDawStore.setState({ project: nextProject });
-  audioEngine.jumpToSectionStart(nextProject, target);
+  // Schedule next section's audio FIRST at the exact sample boundary (zero gap, no missed beat 1.1)
+  audioEngine.jumpToSectionStart(nextProject, target, exactTime);
+  // Sync UI tab & storage right when the audio boundary hits the speakers
+  audioEngine.scheduleUiAt(exactTime, () => {
+    if (!useDawStore.getState().isPlaying) return;
+    saveProjectToStorage(nextProject);
+    useDawStore.setState({ project: nextProject, selectedNoteIds: [] });
+  });
 });

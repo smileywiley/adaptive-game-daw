@@ -50,9 +50,9 @@ class DawAudioEngine {
   private simulationIntensity: number | null = null;
 
   // Auto-flow handler for Intro -> Next Section or Outro -> Stop
-  private autoFlowHandler: ((action: 'stop' | string) => void) | null = null;
+  private autoFlowHandler: ((action: 'stop' | string, exactTime?: number) => void) | null = null;
 
-  setAutoFlowHandler(handler: ((action: 'stop' | string) => void) | null): void {
+  setAutoFlowHandler(handler: ((action: 'stop' | string, exactTime?: number) => void) | null): void {
     this.autoFlowHandler = handler;
   }
 
@@ -238,15 +238,12 @@ class DawAudioEngine {
       }
     }
 
-    // Schedule auto-flow (Intro -> Next Section or Outro -> Stop) cleanly at the end of the section
+    // Schedule auto-flow (Intro -> Next Section or Outro -> Stop) sample-accurately at exact loop end
     if (hasAutoStop || hasAutoNext) {
       const targetAction: 'stop' | string = hasAutoStop ? 'stop' : (section.nextSectionId as string);
-      const triggerTime = Math.max(0.05, loopDurationSec - 0.015);
-      const endId = transport.schedule(() => {
-        window.setTimeout(() => {
-          this.autoFlowHandler?.(targetAction);
-        }, 15);
-      }, triggerTime);
+      const endId = transport.schedule((time) => {
+        this.autoFlowHandler?.(targetAction, time);
+      }, loopDurationSec);
       this.scheduledEventIds.push(endId);
     }
   }
@@ -339,10 +336,10 @@ class DawAudioEngine {
       if (fresh.section.keepBeatPosition && nextLoopSec > 0) {
         // Phase-locked Banjo-Kazooie style swap: stay on the exact same beat!
         transport.seconds = ((transport.seconds % nextLoopSec) + nextLoopSec) % nextLoopSec;
+        this.syncProject(fresh.project, fresh.section);
       } else {
-        transport.seconds = 0;
+        this.jumpToSectionStart(fresh.project, fresh.section);
       }
-      this.syncProject(fresh.project, fresh.section);
     }, delayMs);
 
     this.pendingTransition = {
@@ -385,17 +382,23 @@ class DawAudioEngine {
     }
   }
 
-  /** Seamlessly jumps to beat 0 of a chained section (used by Intro -> Next Section auto-flow). */
-  jumpToSectionStart(project: DawProject, section: SongSection): void {
+  /** Seamlessly jumps to beat 0 of a chained section at the exact Web Audio clock boundary. */
+  jumpToSectionStart(project: DawProject, section: SongSection, exactTime?: number): void {
     const transport = Tone.getTransport();
-    for (const stemId of STEM_ORDER) {
-      this.voices[stemId]?.releaseAll();
-    }
     this.seekBeat = 0;
-    transport.seconds = 0;
+    // Stop transport clock BEFORE rescheduling so Beat 1.1 (t=0) notes are never skipped
+    transport.stop();
     this.syncProject(project, section);
-    if (transport.state !== 'started') {
-      transport.start('+0.02');
+    const startAt = exactTime !== undefined ? Math.max(Tone.now(), exactTime) : Tone.now() + 0.01;
+    transport.start(startAt, 0);
+  }
+
+  /** Aligns a React UI update with an exact Web Audio timestamp (using Tone.Draw). */
+  scheduleUiAt(exactTime: number | undefined, fn: () => void): void {
+    if (exactTime !== undefined) {
+      Tone.getDraw().schedule(fn, exactTime);
+    } else {
+      fn();
     }
   }
 
