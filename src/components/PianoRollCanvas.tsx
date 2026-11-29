@@ -27,9 +27,11 @@ type DragMode =
       type: 'move';
       noteId: string;
       offsetBeat: number;
+      durationBeats: number;
       lastBeat: number;
       lastMidi: number;
       didMutate: boolean;
+      deleteOnClick: boolean;
     }
   | {
       type: 'resize';
@@ -133,8 +135,10 @@ export const PianoRollCanvas: React.FC = () => {
       for (let i = activeStem.notes.length - 1; i >= 0; i--) {
         const n = activeStem.notes[i];
         if (n.midi === midi && beat >= n.startBeat && beat <= n.startBeat + n.durationBeats) {
+          const noteWidthPx = n.durationBeats * BEAT_WIDTH_PX;
           const pxFromEnd = (n.startBeat + n.durationBeats - beat) * BEAT_WIDTH_PX;
-          return { note: n, isRightEdge: pxFromEnd <= 9 };
+          const resizeZonePx = Math.min(8, noteWidthPx * 0.3);
+          return { note: n, isRightEdge: pxFromEnd <= resizeZonePx };
         }
       }
       return null;
@@ -197,7 +201,11 @@ export const PianoRollCanvas: React.FC = () => {
       const lastRow = Math.min(displayedMidis.length - 1, Math.ceil((scrollTop + h) / rowHeight));
 
       const activeHoverMidi =
-        dragRef.current?.type === 'draw' ? dragRef.current.midi : hoverMidiRef.current;
+        dragRef.current?.type === 'draw'
+          ? dragRef.current.midi
+          : dragRef.current?.type === 'move'
+            ? dragRef.current.lastMidi
+            : hoverMidiRef.current;
 
       // Draw per-bar theory-aware row backgrounds
       for (let r = firstRow; r <= lastRow; r++) {
@@ -562,8 +570,8 @@ export const PianoRollCanvas: React.FC = () => {
 
     if (tool === 'select') {
       if (hit) {
-        pushUndoSnapshot();
         if (hit.isRightEdge) {
+          pushUndoSnapshot();
           dragRef.current = {
             type: 'resize',
             noteId: hit.note.id,
@@ -572,14 +580,18 @@ export const PianoRollCanvas: React.FC = () => {
             didMutate: false,
           };
         } else {
+          void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, hit.note.midi, 0.22, 0.82);
           dragRef.current = {
             type: 'move',
             noteId: hit.note.id,
             offsetBeat: pos.beat - hit.note.startBeat,
+            durationBeats: hit.note.durationBeats,
             lastBeat: hit.note.startBeat,
             lastMidi: hit.note.midi,
             didMutate: false,
+            deleteOnClick: false,
           };
+          renderCanvas();
         }
       }
       return;
@@ -598,7 +610,7 @@ export const PianoRollCanvas: React.FC = () => {
       return;
     }
 
-    // Pen tool: if clicking existing note right edge, resize; if clicking existing note body, delete; else draw
+    // Pen tool: right edge resizes; body drags to move (with pitch audition) or deletes on click without drag
     if (hit) {
       if (hit.isRightEdge) {
         pushUndoSnapshot();
@@ -610,7 +622,18 @@ export const PianoRollCanvas: React.FC = () => {
           didMutate: false,
         };
       } else {
-        removeNote(activeStemId, hit.note.id);
+        void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, hit.note.midi, 0.22, 0.82);
+        dragRef.current = {
+          type: 'move',
+          noteId: hit.note.id,
+          offsetBeat: pos.beat - hit.note.startBeat,
+          durationBeats: hit.note.durationBeats,
+          lastBeat: hit.note.startBeat,
+          lastMidi: hit.note.midi,
+          didMutate: false,
+          deleteOnClick: true,
+        };
+        renderCanvas();
       }
       return;
     }
@@ -699,10 +722,11 @@ export const PianoRollCanvas: React.FC = () => {
         updateNote(activeStemId, drag.noteId, { durationBeats: nextDur }, false);
       }
     } else if (drag.type === 'move') {
+      const maxStartBeat = Math.max(0, totalBeats - drag.durationBeats);
       const nextBeat = Math.max(
         0,
         Math.min(
-          totalBeats - quantizeGrid,
+          maxStartBeat,
           Math.round((pos.beat - drag.offsetBeat) / quantizeGrid) * quantizeGrid,
         ),
       );
@@ -711,9 +735,15 @@ export const PianoRollCanvas: React.FC = () => {
           ? snapMidiToScale(pos.rawMidi, section.root, section.scaleId)
           : pos.rawMidi;
       if (nextBeat !== drag.lastBeat || nextMidi !== drag.lastMidi) {
+        if (!drag.didMutate) {
+          pushUndoSnapshot();
+          drag.didMutate = true;
+        }
+        if (nextMidi !== drag.lastMidi) {
+          void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, nextMidi, 0.22, 0.82);
+        }
         drag.lastBeat = nextBeat;
         drag.lastMidi = nextMidi;
-        drag.didMutate = true;
         updateNote(activeStemId, drag.noteId, { startBeat: nextBeat, midi: nextMidi }, false);
       }
     } else if (drag.type === 'arp' && !activeStem.isDrum) {
@@ -750,7 +780,13 @@ export const PianoRollCanvas: React.FC = () => {
           velocity: 0.85,
         },
       ]);
-    } else if ((drag?.type === 'move' || drag?.type === 'resize') && drag.didMutate) {
+    } else if (drag?.type === 'move') {
+      if (drag.didMutate) {
+        commitProjectChanges();
+      } else if (drag.deleteOnClick) {
+        removeNote(activeStemId, drag.noteId);
+      }
+    } else if (drag?.type === 'resize' && drag.didMutate) {
       commitProjectChanges();
     }
     dragRef.current = null;
