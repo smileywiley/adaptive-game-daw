@@ -172,6 +172,7 @@ interface DawState {
 
   // Transport
   togglePlay: () => Promise<void>;
+  pausePlayback: () => void;
   stopPlayback: () => void;
   toggleRecord: () => void;
   markAudioUnlocked: () => void;
@@ -273,9 +274,18 @@ export const useDawStore = create<DawState>((set, get) => ({
     return project.sections.find((s) => s.id === project.activeSectionId) ?? project.sections[0];
   },
 
-  setPresetModalOpen: (open) => set({ presetModalOpen: open }),
-  setInstrumentModalOpen: (open) => set({ instrumentModalOpen: open }),
-  setExportModalOpen: (open) => set({ exportModalOpen: open }),
+  setPresetModalOpen: (open) => {
+    if (open && get().isPlaying) get().pausePlayback();
+    set({ presetModalOpen: open });
+  },
+  setInstrumentModalOpen: (open) => {
+    if (open && get().isPlaying) get().pausePlayback();
+    set({ instrumentModalOpen: open });
+  },
+  setExportModalOpen: (open) => {
+    if (open && get().isPlaying) get().pausePlayback();
+    set({ exportModalOpen: open });
+  },
   setFlowMapOpen: (open) => set({ flowMapOpen: open }),
   setSimulatorOpen: (open) => set({ simulatorOpen: open }),
   setHighlightedLegendTier: (highlightedLegendTier) => set({ highlightedLegendTier }),
@@ -656,6 +666,12 @@ export const useDawStore = create<DawState>((set, get) => ({
       await audioEngine.play(project, section);
       set({ isPlaying: true, audioUnlocked: true });
     }
+  },
+
+  pausePlayback: () => {
+    if (!get().isPlaying) return;
+    audioEngine.pause();
+    set({ isPlaying: false });
   },
 
   stopPlayback: () => {

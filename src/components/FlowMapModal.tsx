@@ -60,6 +60,7 @@ export const FlowMapModal: React.FC = () => {
   const requestStateTransition = useDawStore((s) => s.requestStateTransition);
   const triggerStinger = useDawStore((s) => s.triggerStinger);
   const togglePlay = useDawStore((s) => s.togglePlay);
+  const pausePlayback = useDawStore((s) => s.pausePlayback);
 
   if (!isOpen) return null;
 
@@ -97,6 +98,7 @@ export const FlowMapModal: React.FC = () => {
   const canvasH = Math.max(210, PAD_Y * 2 + maxRows * CARD_H + Math.max(0, maxRows - 1) * ROW_GAP);
 
   const handleQuickAdd = (role: SectionRole) => {
+    pausePlayback();
     const defaults: Record<SectionRole, string> = {
       intro: 'Main_Intro',
       loop: 'New_State',

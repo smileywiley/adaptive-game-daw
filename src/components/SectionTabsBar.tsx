@@ -32,6 +32,7 @@ export const SectionTabsBar: React.FC = () => {
   const setSectionFlow = useDawStore((s) => s.setSectionFlow);
   const setSectionTransitionRule = useDawStore((s) => s.setSectionTransitionRule);
   const setFlowMapOpen = useDawStore((s) => s.setFlowMapOpen);
+  const pausePlayback = useDawStore((s) => s.pausePlayback);
 
   const activeRole: SectionRole = activeSection.role ?? 'loop';
   const quant: TransitionQuantization = activeSection.transitionQuantization ?? 'next_bar';
@@ -44,6 +45,7 @@ export const SectionTabsBar: React.FC = () => {
       : activeSection.nextSectionId ?? '__loop__';
 
   const handleAddLoop = () => {
+    pausePlayback();
     const name = window.prompt('New Game State / Section name (e.g. Boss_Phase2, Shack):', 'Chase');
     if (name && name.trim()) {
       addSection(name.trim(), 'loop');
@@ -51,6 +53,7 @@ export const SectionTabsBar: React.FC = () => {
   };
 
   const handleAddStinger = () => {
+    pausePlayback();
     const name = window.prompt(
       'New One-Shot Stinger name (e.g. Spotted_Stinger, Defeat):',
       'Spotted_Stinger',
@@ -61,6 +64,7 @@ export const SectionTabsBar: React.FC = () => {
   };
 
   const handleRenameSection = (id: string, currentName: string) => {
+    pausePlayback();
     const next = window.prompt('Rename section:', currentName);
     if (next && next.trim()) {
       renameSection(id, next.trim());
