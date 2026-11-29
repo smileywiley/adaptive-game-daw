@@ -34,6 +34,7 @@ export const TransportBar: React.FC = () => {
   const selectedMidiDeviceId = useDawStore((s) => s.selectedMidiDeviceId);
   const simulatorOpen = useDawStore((s) => s.simulatorOpen);
   const simulatorEnabled = useDawStore((s) => s.simulatorEnabled);
+  const sequencePlayIndex = useDawStore((s) => s.sequencePlayIndex);
 
   const togglePlay = useDawStore((s) => s.togglePlay);
   const stopPlayback = useDawStore((s) => s.stopPlayback);
@@ -48,6 +49,7 @@ export const TransportBar: React.FC = () => {
   const setPresetModalOpen = useDawStore((s) => s.setPresetModalOpen);
   const setInstrumentModalOpen = useDawStore((s) => s.setInstrumentModalOpen);
   const setExportModalOpen = useDawStore((s) => s.setExportModalOpen);
+  const setFlowMapOpen = useDawStore((s) => s.setFlowMapOpen);
   const setSimulatorOpen = useDawStore((s) => s.setSimulatorOpen);
   const setSelectedMidiDeviceId = useDawStore((s) => s.setSelectedMidiDeviceId);
   const undo = useDawStore((s) => s.undo);
@@ -140,6 +142,16 @@ export const TransportBar: React.FC = () => {
             Rec
           </button>
         </div>
+
+        {isPlaying && sequencePlayIndex !== null && (project.songSequence?.length ?? 0) > 0 && (
+          <button
+            onClick={() => setFlowMapOpen(true)}
+            className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-mono font-semibold cursor-pointer transition"
+            title="Playing Song Sequence — click to open Flow Map"
+          >
+            Seq {sequencePlayIndex + 1}/{project.songSequence!.length}
+          </button>
+        )}
 
         {/* BPM & Time Signature & Bars */}
         <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-xs">
