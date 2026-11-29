@@ -126,6 +126,10 @@ export interface DawProject {
   timeSignature: TimeSignature;
   activeSectionId: string;
   sections: SongSection[];
+  /** Ordered arrangement of section IDs (supports repeating any state multiple times). */
+  songSequence?: string[];
+  /** Whether Song Sequence playback loops back to Step 1 after the last step. */
+  loopSequence?: boolean;
 }
 
 export interface DrumLane {

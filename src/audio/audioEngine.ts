@@ -49,11 +49,16 @@ class DawAudioEngine {
   // Adaptive vertical intensity (null = simulator off, 0..1 = active vertical layering)
   private simulationIntensity: number | null = null;
 
-  // Auto-flow handler for Intro -> Next Section or Outro -> Stop
+  // Auto-flow handler for Intro -> Next Section, Outro -> Stop, or Song Sequence steps
   private autoFlowHandler: ((action: 'stop' | string, exactTime?: number) => void) | null = null;
+  private sequenceMode = false;
 
   setAutoFlowHandler(handler: ((action: 'stop' | string, exactTime?: number) => void) | null): void {
     this.autoFlowHandler = handler;
+  }
+
+  setSequenceMode(enabled: boolean): void {
+    this.sequenceMode = enabled;
   }
 
   // Pending horizontal transition state
@@ -207,13 +212,15 @@ class DawAudioEngine {
     transport.timeSignature = beatsPerBar;
     const loopDurationSec = (this.loopBeats * 60) / project.bpm;
 
-    const hasAutoStop = section.role === 'outro' || section.nextSectionId === '__stop__';
+    const hasAutoStop =
+      !this.sequenceMode && (section.role === 'outro' || section.nextSectionId === '__stop__');
     const hasAutoNext =
+      !this.sequenceMode &&
       !hasAutoStop &&
       Boolean(section.nextSectionId) &&
       project.sections.some((s) => s.id === section.nextSectionId);
 
-    transport.loop = !hasAutoStop && !hasAutoNext;
+    transport.loop = !this.sequenceMode && !hasAutoStop && !hasAutoNext;
     transport.loopStart = 0;
     transport.loopEnd = loopDurationSec;
 
@@ -238,9 +245,13 @@ class DawAudioEngine {
       }
     }
 
-    // Schedule auto-flow (Intro -> Next Section or Outro -> Stop) sample-accurately at exact loop end
-    if (hasAutoStop || hasAutoNext) {
-      const targetAction: 'stop' | string = hasAutoStop ? 'stop' : (section.nextSectionId as string);
+    // Schedule auto-flow (Song Sequence, Intro -> Next Section, or Outro -> Stop) sample-accurately at loop end
+    if (this.sequenceMode || hasAutoStop || hasAutoNext) {
+      const targetAction: 'stop' | string = this.sequenceMode
+        ? '__sequence_next__'
+        : hasAutoStop
+          ? 'stop'
+          : (section.nextSectionId as string);
       const endId = transport.schedule((time) => {
         this.autoFlowHandler?.(targetAction, time);
       }, loopDurationSec);

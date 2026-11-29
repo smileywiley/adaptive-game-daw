@@ -121,6 +121,8 @@ interface DawState {
   simulatorEnabled: boolean; // When true, simIntensity drives vertical stem crossfading
   simIntensity: number; // 0..1
   recordedScenario: SimulationScenario | null;
+  /** Active step index when playing through project.songSequence (null during normal playback) */
+  sequencePlayIndex: number | null;
 
   // Undo stack (lightweight snapshots of sections)
   undoStack: SongSection[][];
@@ -150,6 +152,9 @@ interface DawState {
   renameSection: (sectionId: string, name: string) => void;
   deleteSection: (sectionId: string) => void;
   setSectionFlow: (sectionId: string, role: SectionRole, nextSectionId: string | null) => void;
+  setSongSequence: (sectionIds: string[]) => void;
+  setLoopSequence: (loop: boolean) => void;
+  startSequencePlayback: (startIndex?: number) => Promise<void>;
   setSectionTransitionRule: (
     sectionId: string,
     quantization: TransitionQuantization,
@@ -284,6 +289,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   simulatorEnabled: false,
   simIntensity: 0.75,
   recordedScenario: null,
+  sequencePlayIndex: null,
   undoStack: [],
 
   getActiveSection: () => {
@@ -330,9 +336,10 @@ export const useDawStore = create<DawState>((set, get) => ({
     const prev = get().project;
     if (!prev.sections.some((s) => s.id === sectionId)) return;
     audioEngine.cancelPendingTransition();
+    audioEngine.setSequenceMode(false);
     const nextProject = { ...prev, activeSectionId: sectionId };
     saveProjectToStorage(nextProject);
-    set({ project: nextProject, selectedNoteIds: [] });
+    set({ project: nextProject, selectedNoteIds: [], sequencePlayIndex: null });
     syncAudio(nextProject);
   },
 
@@ -439,10 +446,14 @@ export const useDawStore = create<DawState>((set, get) => ({
       .map((s) => (s.nextSectionId === sectionId ? { ...s, nextSectionId: null } : s));
     const nextActiveId =
       prev.activeSectionId === sectionId ? remaining[0].id : prev.activeSectionId;
+    const nextSequence = prev.songSequence
+      ? prev.songSequence.filter((id) => id !== sectionId)
+      : undefined;
     const nextProject: DawProject = {
       ...prev,
       activeSectionId: nextActiveId,
       sections: remaining,
+      ...(nextSequence ? { songSequence: nextSequence } : {}),
     };
     saveProjectToStorage(nextProject);
     set((state) => ({
@@ -463,6 +474,47 @@ export const useDawStore = create<DawState>((set, get) => ({
     saveProjectToStorage(nextProject);
     set({ project: nextProject });
     syncAudio(nextProject);
+  },
+
+  setSongSequence: (sectionIds) => {
+    const prev = get().project;
+    const validIds = new Set(prev.sections.map((s) => s.id));
+    const cleaned = sectionIds.filter((id) => validIds.has(id));
+    const nextProject: DawProject = { ...prev, songSequence: cleaned };
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+  },
+
+  setLoopSequence: (loopSequence) => {
+    const prev = get().project;
+    const nextProject: DawProject = { ...prev, loopSequence };
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+  },
+
+  startSequencePlayback: async (startIndex = 0) => {
+    const prev = get().project;
+    const validIds = new Set(prev.sections.map((s) => s.id));
+    const seq = (prev.songSequence ?? []).filter((id) => validIds.has(id));
+    if (seq.length === 0) return;
+
+    const idx = Math.max(0, Math.min(seq.length - 1, startIndex));
+    const targetSection = prev.sections.find((s) => s.id === seq[idx]);
+    if (!targetSection) return;
+
+    const nextProject: DawProject = { ...prev, activeSectionId: targetSection.id };
+    saveProjectToStorage(nextProject);
+    audioEngine.cancelPendingTransition();
+    audioEngine.setSequenceMode(true);
+    await audioEngine.ensureStarted();
+    audioEngine.jumpToSectionStart(nextProject, targetSection);
+    set({
+      project: nextProject,
+      sequencePlayIndex: idx,
+      isPlaying: true,
+      audioUnlocked: true,
+      selectedNoteIds: [],
+    });
   },
 
   setSectionTransitionRule: (sectionId, quantization, useTransitionFill, keepBeatPosition) => {
@@ -692,8 +744,9 @@ export const useDawStore = create<DawState>((set, get) => ({
   },
 
   stopPlayback: () => {
+    audioEngine.setSequenceMode(false);
     audioEngine.stop();
-    set({ isPlaying: false, isRecording: false });
+    set({ isPlaying: false, isRecording: false, sequencePlayIndex: null });
   },
 
   toggleRecord: () => set((s) => ({ isRecording: !s.isRecording })),
@@ -1075,10 +1128,49 @@ export const useDawStore = create<DawState>((set, get) => ({
   setSelectedMidiDeviceId: (selectedMidiDeviceId) => set({ selectedMidiDeviceId }),
 }));
 
-// Wire automatic Intro -> Next Section and Outro -> Stop flow transitions
+// Wire automatic Song Sequence, Intro -> Next Section, and Outro -> Stop flow transitions
 audioEngine.setAutoFlowHandler((action, exactTime) => {
   const state = useDawStore.getState();
   if (!state.isPlaying) return;
+
+  if (action === '__sequence_next__') {
+    const validIds = new Set(state.project.sections.map((s) => s.id));
+    const seq = (state.project.songSequence ?? []).filter((id) => validIds.has(id));
+    const curIdx = state.sequencePlayIndex ?? 0;
+    let nextIdx = curIdx + 1;
+    if (nextIdx >= seq.length) {
+      if (state.project.loopSequence && seq.length > 0) {
+        nextIdx = 0;
+      } else {
+        audioEngine.scheduleUiAt(exactTime, () => {
+          if (useDawStore.getState().isPlaying) {
+            useDawStore.getState().stopPlayback();
+          }
+        });
+        return;
+      }
+    }
+    const target = state.project.sections.find((s) => s.id === seq[nextIdx]);
+    if (!target) {
+      audioEngine.scheduleUiAt(exactTime, () => {
+        useDawStore.getState().stopPlayback();
+      });
+      return;
+    }
+    const nextProject = { ...state.project, activeSectionId: target.id };
+    audioEngine.jumpToSectionStart(nextProject, target, exactTime);
+    audioEngine.scheduleUiAt(exactTime, () => {
+      if (!useDawStore.getState().isPlaying) return;
+      saveProjectToStorage(nextProject);
+      useDawStore.setState({
+        project: nextProject,
+        sequencePlayIndex: nextIdx,
+        selectedNoteIds: [],
+      });
+    });
+    return;
+  }
+
   if (action === 'stop') {
     audioEngine.scheduleUiAt(exactTime, () => {
       if (useDawStore.getState().isPlaying) {
