@@ -38,7 +38,8 @@ type DragMode =
       lastDur: number;
       didMutate: boolean;
     }
-  | { type: 'erase' };
+  | { type: 'erase' }
+  | { type: 'scrub' };
 
 export const PianoRollCanvas: React.FC = () => {
   const project = useDawStore((s) => s.project);
@@ -364,7 +365,7 @@ export const PianoRollCanvas: React.FC = () => {
         }
       }
 
-      // 60 FPS Playhead line
+      // 60 FPS Playhead line + draggable top handle
       const playX = KEY_GUTTER_WIDTH + playheadBeat * BEAT_WIDTH_PX - scrollLeft;
       if (playX >= KEY_GUTTER_WIDTH && playX <= w) {
         ctx.strokeStyle = '#fbbf24';
@@ -373,6 +374,17 @@ export const PianoRollCanvas: React.FC = () => {
         ctx.moveTo(playX, 0);
         ctx.lineTo(playX, h);
         ctx.stroke();
+
+        // Top amber scrub handle
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(playX - 7, 0);
+        ctx.lineTo(playX + 7, 0);
+        ctx.lineTo(playX + 7, 8);
+        ctx.lineTo(playX, 15);
+        ctx.lineTo(playX - 7, 8);
+        ctx.closePath();
+        ctx.fill();
       }
 
       ctx.restore();
@@ -515,6 +527,19 @@ export const PianoRollCanvas: React.FC = () => {
       return;
     }
 
+    // Grab draggable playhead handle (top 18px near playX) or playhead line in Select mode
+    const playX = KEY_GUTTER_WIDTH + audioEngine.getCurrentBeat() * BEAT_WIDTH_PX - scrollLeft;
+    const nearPlayhead = Math.abs(pos.x - playX) <= 10;
+    if (nearPlayhead && (pos.y <= 20 || tool === 'select')) {
+      const targetBeat = e.altKey
+        ? pos.beat
+        : Math.round(pos.beat / quantizeGrid) * quantizeGrid;
+      audioEngine.seekToBeat(targetBeat);
+      dragRef.current = { type: 'scrub' };
+      renderCanvas();
+      return;
+    }
+
     if (pos.beat < 0 || pos.beat >= totalBeats) return;
     const bar = Math.min(section.bars - 1, Math.floor(pos.beat / beatsPerBar));
     hoverBarRef.current = bar;
@@ -634,6 +659,16 @@ export const PianoRollCanvas: React.FC = () => {
       Math.min(totalBeats - quantizeGrid, Math.floor(pos.beat / quantizeGrid) * quantizeGrid),
     );
 
+    if (drag.type === 'scrub') {
+      const clampedBeat = Math.max(0, Math.min(totalBeats - 0.01, pos.beat));
+      const targetBeat = e.altKey
+        ? clampedBeat
+        : Math.round(clampedBeat / quantizeGrid) * quantizeGrid;
+      audioEngine.seekToBeat(targetBeat);
+      renderCanvas();
+      return;
+    }
+
     if (drag.type === 'draw') {
       const nextMidi =
         !activeStem.isDrum && scaleLock && !e.altKey
@@ -727,6 +762,16 @@ export const PianoRollCanvas: React.FC = () => {
     handlePointerUp();
   };
 
+  const rulerDragRef = useRef(false);
+  const scrubFromRulerEvent = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left + scrollLeft;
+    const rawBeat = Math.max(0, Math.min(totalBeats - 0.01, x / BEAT_WIDTH_PX));
+    const targetBeat = e.altKey ? rawBeat : Math.round(rawBeat / quantizeGrid) * quantizeGrid;
+    audioEngine.seekToBeat(targetBeat);
+    renderCanvas();
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-zinc-950">
       <ChordTrack
@@ -734,6 +779,59 @@ export const PianoRollCanvas: React.FC = () => {
         barWidthPx={barWidthPx}
         scrollLeft={scrollLeft}
       />
+
+      {/* Interactive Beat Ruler (Click or drag anywhere to move the yellow play bar) */}
+      <div className="h-5 bg-zinc-900/95 border-b border-zinc-800 flex items-stretch select-none">
+        <div
+          style={{ width: KEY_GUTTER_WIDTH }}
+          className="shrink-0 border-r border-zinc-800 px-2 flex items-center text-[9px] font-mono uppercase tracking-wider text-zinc-500 bg-zinc-950"
+        >
+          Playhead
+        </div>
+        <div
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            rulerDragRef.current = true;
+            scrubFromRulerEvent(e);
+          }}
+          onPointerMove={(e) => {
+            if (!rulerDragRef.current) return;
+            scrubFromRulerEvent(e);
+          }}
+          onPointerUp={() => {
+            rulerDragRef.current = false;
+          }}
+          className="flex-1 relative overflow-hidden cursor-ew-resize"
+          title="Click or drag anywhere on the ruler to move the play bar (hold Alt for smooth scrub)"
+        >
+          <div
+            className="flex h-full"
+            style={{
+              transform: `translateX(${-scrollLeft}px)`,
+              width: gridWidthPx,
+            }}
+          >
+            {Array.from({ length: totalBeats }).map((_, beatIdx) => {
+              const barNum = Math.floor(beatIdx / beatsPerBar) + 1;
+              const beatInBar = (beatIdx % beatsPerBar) + 1;
+              const isBarStart = beatInBar === 1;
+              return (
+                <div
+                  key={beatIdx}
+                  style={{ width: BEAT_WIDTH_PX }}
+                  className={`shrink-0 h-full border-r flex items-center pl-1.5 text-[9px] font-mono ${
+                    isBarStart
+                      ? 'border-zinc-700/80 text-amber-300 font-bold'
+                      : 'border-zinc-800/60 text-zinc-500'
+                  }`}
+                >
+                  {isBarStart ? `${barNum}.1` : `${barNum}.${beatInBar}`}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
 
       <div
         ref={containerRef}

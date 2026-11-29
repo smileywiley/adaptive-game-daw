@@ -42,6 +42,7 @@ class DawAudioEngine {
   private loopBeats = 16;
   private currentBpm = 110;
   private currentBeatsPerBar = 4;
+  private seekBeat = 0;
   private masterVolumeDb = -2;
   private masterMuted = false;
 
@@ -378,6 +379,8 @@ class DawAudioEngine {
     this.syncProject(project, section);
     const transport = Tone.getTransport();
     if (transport.state !== 'started') {
+      const clampedBeat = Math.max(0, Math.min(Math.max(0, this.loopBeats - 0.01), this.seekBeat));
+      transport.seconds = (clampedBeat * 60) / project.bpm;
       transport.start('+0.02');
     }
   }
@@ -388,6 +391,7 @@ class DawAudioEngine {
     for (const stemId of STEM_ORDER) {
       this.voices[stemId]?.releaseAll();
     }
+    this.seekBeat = 0;
     transport.seconds = 0;
     this.syncProject(project, section);
     if (transport.state !== 'started') {
@@ -395,10 +399,23 @@ class DawAudioEngine {
     }
   }
 
+  /** Scrubs the playhead to an exact beat position (works while playing, paused, or stopped). */
+  seekToBeat(beat: number): void {
+    const maxBeat = Math.max(0, this.loopBeats - 0.01);
+    const clamped = Math.max(0, Math.min(maxBeat, beat));
+    this.seekBeat = clamped;
+    const transport = Tone.getTransport();
+    for (const stemId of STEM_ORDER) {
+      this.voices[stemId]?.releaseAll();
+    }
+    transport.seconds = (clamped * 60) / Math.max(40, this.currentBpm);
+  }
+
   stop(): void {
     this.cancelPendingTransition();
     const transport = Tone.getTransport();
     transport.stop();
+    this.seekBeat = 0;
     transport.seconds = 0;
     for (const stemId of STEM_ORDER) {
       this.voices[stemId]?.releaseAll();
@@ -408,6 +425,7 @@ class DawAudioEngine {
 
   pause(): void {
     this.cancelPendingTransition();
+    this.seekBeat = this.getCurrentBeat();
     Tone.getTransport().pause();
     for (const stemId of STEM_ORDER) {
       this.voices[stemId]?.releaseAll();
@@ -417,7 +435,9 @@ class DawAudioEngine {
   /** Returns current playhead position in quarter-note beats within the active loop. */
   getCurrentBeat(): number {
     const transport = Tone.getTransport();
-    if (transport.state === 'stopped') return 0;
+    if (transport.state === 'stopped') {
+      return Math.max(0, Math.min(Math.max(0, this.loopBeats - 0.01), this.seekBeat));
+    }
     const sec = transport.seconds;
     const beats = (sec * this.currentBpm) / 60;
     if (this.loopBeats <= 0) return 0;
