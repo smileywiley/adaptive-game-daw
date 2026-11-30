@@ -1,6 +1,7 @@
 import {
   ChordEvent,
   ChordQuality,
+  GrooveStyle,
   MidiNote,
   NoteRole,
   PitchClass,
@@ -495,6 +496,7 @@ export function generateStemPatternForChords(
   timeSignature: TimeSignature,
   root: PitchClass,
   scaleId: ScaleId,
+  style: GrooveStyle = 'balanced',
 ): MidiNote[] {
   const beatsPerBar = getBeatsPerBar(timeSignature);
   const notes: MidiNote[] = [];
@@ -512,80 +514,299 @@ export function generateStemPatternForChords(
 
     if (stemId === '01_Ambient_Pad') {
       const voicing = getChordMidiVoicing(chord, 3);
-      for (const midi of voicing) {
-        notes.push({
-          id: createNoteId('pad'),
-          midi,
-          startBeat: barStart,
-          durationBeats: beatsPerBar - 0.1,
-          velocity: 0.65,
-        });
+      if (style === 'bouncy') {
+        // Syncopated rhythmic chord stabs
+        const stabBeats = beatsPerBar >= 4 ? [0, 1.5, 2.5] : [0, 1.5];
+        for (const offset of stabBeats) {
+          for (const midi of voicing) {
+            notes.push({
+              id: createNoteId('pad'),
+              midi,
+              startBeat: barStart + offset,
+              durationBeats: 0.45,
+              velocity: offset === 0 ? 0.72 : 0.58,
+            });
+          }
+        }
+      } else if (style === 'boss') {
+        // Dramatic half-bar power swells
+        const half = Math.max(1, Math.floor(beatsPerBar / 2));
+        for (const offset of [0, half]) {
+          for (const midi of voicing) {
+            notes.push({
+              id: createNoteId('pad'),
+              midi,
+              startBeat: barStart + offset,
+              durationBeats: Math.max(0.5, half - 0.15),
+              velocity: 0.78,
+            });
+          }
+        }
+      } else {
+        // Balanced / Calm: sustained lush pad (Calm is softer & leaves slight breath)
+        for (const midi of voicing) {
+          notes.push({
+            id: createNoteId('pad'),
+            midi,
+            startBeat: barStart,
+            durationBeats: style === 'calm' ? beatsPerBar - 0.25 : beatsPerBar - 0.1,
+            velocity: style === 'calm' ? 0.5 : 0.65,
+          });
+        }
       }
     } else if (stemId === '02_Rhythm_Pulse') {
       const voicing = getChordMidiVoicing(chord, 4);
       const arpSeq = [...voicing, voicing[0] + 12];
-      const steps = beatsPerBar * 2; // 8th notes
-      for (let s = 0; s < steps; s++) {
-        notes.push({
-          id: createNoteId('arp'),
-          midi: arpSeq[s % arpSeq.length],
-          startBeat: barStart + s * 0.5,
-          durationBeats: 0.4,
-          velocity: s % 2 === 0 ? 0.8 : 0.58,
-        });
+      if (style === 'calm') {
+        // Gentle quarter-note harp/plucked arpeggio
+        for (let beat = 0; beat < beatsPerBar; beat++) {
+          notes.push({
+            id: createNoteId('arp'),
+            midi: arpSeq[beat % arpSeq.length],
+            startBeat: barStart + beat,
+            durationBeats: 0.85,
+            velocity: beat === 0 ? 0.65 : 0.48,
+          });
+        }
+      } else if (style === 'bouncy') {
+        // Syncopated skip-step arpeggio
+        const steps = beatsPerBar * 2;
+        for (let s = 0; s < steps; s++) {
+          if (s % 4 === 2) continue; // leave bouncy pocket
+          notes.push({
+            id: createNoteId('arp'),
+            midi: arpSeq[(s + bar) % arpSeq.length],
+            startBeat: barStart + s * 0.5,
+            durationBeats: 0.35,
+            velocity: s % 2 === 0 ? 0.82 : 0.62,
+          });
+        }
+      } else if (style === 'boss') {
+        // Urgent 16th-note boss ostinato
+        const steps = beatsPerBar * 4;
+        for (let s = 0; s < steps; s++) {
+          notes.push({
+            id: createNoteId('arp'),
+            midi: arpSeq[s % arpSeq.length],
+            startBeat: barStart + s * 0.25,
+            durationBeats: 0.2,
+            velocity: s % 4 === 0 ? 0.86 : 0.56,
+          });
+        }
+      } else {
+        const steps = beatsPerBar * 2; // 8th notes
+        for (let s = 0; s < steps; s++) {
+          notes.push({
+            id: createNoteId('arp'),
+            midi: arpSeq[s % arpSeq.length],
+            startBeat: barStart + s * 0.5,
+            durationBeats: 0.4,
+            velocity: s % 2 === 0 ? 0.8 : 0.58,
+          });
+        }
       }
     } else if (stemId === '03_Bass') {
       const bassRoot = 36 + chord.root; // C2..B2 range
-      const steps = beatsPerBar * 4; // 16th-note pulse
-      for (let s = 0; s < steps; s++) {
-        const isDownbeat = s % 4 === 0;
-        const isOctaveLift = s === steps - 2;
+      const bassFifth = bassRoot + 7;
+      if (style === 'calm') {
+        // Warm sustained root + gentle 5th pickup
         notes.push({
           id: createNoteId('bass'),
-          midi: isOctaveLift ? bassRoot + 12 : bassRoot,
-          startBeat: barStart + s * 0.25,
-          durationBeats: 0.22,
-          velocity: isDownbeat ? 0.92 : 0.65,
+          midi: bassRoot,
+          startBeat: barStart,
+          durationBeats: Math.max(1, beatsPerBar - 1),
+          velocity: 0.72,
         });
+        if (beatsPerBar >= 3) {
+          notes.push({
+            id: createNoteId('bass'),
+            midi: bassFifth,
+            startBeat: barStart + beatsPerBar - 1,
+            durationBeats: 0.9,
+            velocity: 0.62,
+          });
+        }
+      } else if (style === 'bouncy') {
+        // Funky / adventure octave bounce
+        const pattern: Array<[number, number, number]> =
+          beatsPerBar >= 4
+            ? [
+                [0, bassRoot, 0.45],
+                [0.75, bassRoot + 12, 0.22],
+                [1.5, bassFifth, 0.45],
+                [2.5, bassRoot, 0.45],
+                [3.5, bassRoot + 12, 0.4],
+              ]
+            : [
+                [0, bassRoot, 0.45],
+                [1.5, bassFifth, 0.45],
+                [2.5, bassRoot + 12, 0.4],
+              ];
+        for (const [offset, midi, dur] of pattern) {
+          if (offset >= beatsPerBar) continue;
+          notes.push({
+            id: createNoteId('bass'),
+            midi,
+            startBeat: barStart + offset,
+            durationBeats: dur,
+            velocity: offset === 0 ? 0.9 : 0.75,
+          });
+        }
+      } else if (style === 'boss') {
+        // Heavy galloping 16th boss bass
+        const steps = beatsPerBar * 4;
+        for (let s = 0; s < steps; s++) {
+          const isAccent = s % 4 === 0 || s % 4 === 3;
+          const midi = s === steps - 1 ? bassFifth : s % 8 === 6 ? bassRoot + 12 : bassRoot;
+          notes.push({
+            id: createNoteId('bass'),
+            midi,
+            startBeat: barStart + s * 0.25,
+            durationBeats: 0.21,
+            velocity: isAccent ? 0.96 : 0.72,
+          });
+        }
+      } else {
+        const steps = beatsPerBar * 4; // 16th-note pulse
+        for (let s = 0; s < steps; s++) {
+          const isDownbeat = s % 4 === 0;
+          const isOctaveLift = s === steps - 2;
+          notes.push({
+            id: createNoteId('bass'),
+            midi: isOctaveLift ? bassRoot + 12 : bassRoot,
+            startBeat: barStart + s * 0.25,
+            durationBeats: 0.22,
+            velocity: isDownbeat ? 0.92 : 0.65,
+          });
+        }
       }
     } else if (stemId === '04_Percussion') {
-      // Kick (36), Snare (38), Closed Hat (42), Open Hat (46)
-      for (let beat = 0; beat < beatsPerBar; beat++) {
-        const b = barStart + beat;
-        // Kick on beat 0 and syncopated beats
-        if (beat === 0 || (beatsPerBar === 4 && beat === 2) || (beatsPerBar === 5 && beat === 3)) {
-          notes.push({ id: createNoteId('drm'), midi: 36, startBeat: b, durationBeats: 0.25, velocity: 0.95 });
+      // Kick (36), Snare (38), Closed Hat (42), Open Hat (46), Crash (49)
+      if (style === 'calm') {
+        // Minimal heartbeat kick + soft quarter hats
+        notes.push({ id: createNoteId('drm'), midi: 36, startBeat: barStart, durationBeats: 0.25, velocity: 0.68 });
+        for (let beat = 0; beat < beatsPerBar; beat++) {
+          notes.push({
+            id: createNoteId('drm'),
+            midi: 42,
+            startBeat: barStart + beat,
+            durationBeats: 0.2,
+            velocity: beat === 0 ? 0.48 : 0.36,
+          });
         }
-        // Snare on backbeats
-        if (
-          (beatsPerBar === 4 && (beat === 1 || beat === 3)) ||
-          (beatsPerBar === 5 && (beat === 2 || beat === 4)) ||
-          (beatsPerBar === 3 && beat === 2)
-        ) {
-          notes.push({ id: createNoteId('drm'), midi: 38, startBeat: b, durationBeats: 0.25, velocity: 0.88 });
+      } else if (style === 'bouncy') {
+        for (let beat = 0; beat < beatsPerBar; beat++) {
+          const b = barStart + beat;
+          if (beat === 0) {
+            notes.push({ id: createNoteId('drm'), midi: 36, startBeat: b, durationBeats: 0.25, velocity: 0.92 });
+          }
+          if (beatsPerBar >= 4 && beat === 2) {
+            notes.push({ id: createNoteId('drm'), midi: 36, startBeat: b + 0.5, durationBeats: 0.25, velocity: 0.85 });
+          }
+          if ((beatsPerBar === 4 && (beat === 1 || beat === 3)) || (beatsPerBar !== 4 && beat === 1)) {
+            notes.push({ id: createNoteId('drm'), midi: 38, startBeat: b, durationBeats: 0.25, velocity: 0.86 });
+          }
+          notes.push({ id: createNoteId('drm'), midi: 42, startBeat: b, durationBeats: 0.2, velocity: 0.6 });
+          notes.push({
+            id: createNoteId('drm'),
+            midi: beat % 2 === 1 ? 46 : 42,
+            startBeat: b + 0.5,
+            durationBeats: 0.2,
+            velocity: 0.52,
+          });
         }
-        // Steady 8th closed hats
-        notes.push({ id: createNoteId('drm'), midi: 42, startBeat: b, durationBeats: 0.2, velocity: 0.68 });
-        notes.push({
-          id: createNoteId('drm'),
-          midi: beat === beatsPerBar - 1 ? 46 : 42,
-          startBeat: b + 0.5,
-          durationBeats: 0.2,
-          velocity: 0.52,
-        });
+      } else if (style === 'boss') {
+        if (bar === 0) {
+          notes.push({ id: createNoteId('drm'), midi: 49, startBeat: barStart, durationBeats: 0.5, velocity: 0.92 });
+        }
+        for (let beat = 0; beat < beatsPerBar; beat++) {
+          const b = barStart + beat;
+          // Double-time driving kicks
+          notes.push({ id: createNoteId('drm'), midi: 36, startBeat: b, durationBeats: 0.2, velocity: 0.96 });
+          if (beat === 0 || beat === 2) {
+            notes.push({ id: createNoteId('drm'), midi: 36, startBeat: b + 0.5, durationBeats: 0.2, velocity: 0.84 });
+          }
+          if ((beatsPerBar === 4 && (beat === 1 || beat === 3)) || (beatsPerBar !== 4 && beat === beatsPerBar - 1)) {
+            notes.push({ id: createNoteId('drm'), midi: 38, startBeat: b, durationBeats: 0.25, velocity: 0.95 });
+          }
+          for (let sub = 0; sub < 2; sub++) {
+            notes.push({
+              id: createNoteId('drm'),
+              midi: beat === beatsPerBar - 1 && sub === 1 ? 46 : 42,
+              startBeat: b + sub * 0.5,
+              durationBeats: 0.18,
+              velocity: sub === 0 ? 0.72 : 0.55,
+            });
+          }
+        }
+      } else {
+        for (let beat = 0; beat < beatsPerBar; beat++) {
+          const b = barStart + beat;
+          if (beat === 0 || (beatsPerBar === 4 && beat === 2) || (beatsPerBar === 5 && beat === 3)) {
+            notes.push({ id: createNoteId('drm'), midi: 36, startBeat: b, durationBeats: 0.25, velocity: 0.95 });
+          }
+          if (
+            (beatsPerBar === 4 && (beat === 1 || beat === 3)) ||
+            (beatsPerBar === 5 && (beat === 2 || beat === 4)) ||
+            (beatsPerBar === 3 && beat === 2)
+          ) {
+            notes.push({ id: createNoteId('drm'), midi: 38, startBeat: b, durationBeats: 0.25, velocity: 0.88 });
+          }
+          notes.push({ id: createNoteId('drm'), midi: 42, startBeat: b, durationBeats: 0.2, velocity: 0.68 });
+          notes.push({
+            id: createNoteId('drm'),
+            midi: beat === beatsPerBar - 1 ? 46 : 42,
+            startBeat: b + 0.5,
+            durationBeats: 0.2,
+            velocity: 0.52,
+          });
+        }
       }
     } else if (stemId === '05_Lead_Melody') {
       const voicing = getChordMidiVoicing(chord, 5);
       const r = voicing[0];
       const third = voicing[1] ?? snapMidiToScale(r + 3, root, scaleId);
       const fifth = voicing[2] ?? snapMidiToScale(r + 7, root, scaleId);
-      // Sparse, musical motif anchored on chord tones
-      notes.push({ id: createNoteId('lead'), midi: r, startBeat: barStart, durationBeats: 1, velocity: 0.85 });
-      if (beatsPerBar >= 4) {
-        notes.push({ id: createNoteId('lead'), midi: third, startBeat: barStart + 1.5, durationBeats: 0.5, velocity: 0.78 });
-        notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart + 2, durationBeats: 1.5, velocity: 0.88 });
+      const octave = Math.min(84, r + 12);
+
+      if (style === 'calm') {
+        // Airy, lyrical long tones
+        notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart, durationBeats: 2, velocity: 0.74 });
+        if (beatsPerBar >= 4) {
+          notes.push({ id: createNoteId('lead'), midi: third, startBeat: barStart + 2.5, durationBeats: 1.4, velocity: 0.68 });
+        }
+      } else if (style === 'bouncy') {
+        // Upbeat melodic hops
+        notes.push({ id: createNoteId('lead'), midi: r, startBeat: barStart, durationBeats: 0.45, velocity: 0.85 });
+        notes.push({ id: createNoteId('lead'), midi: third, startBeat: barStart + 0.5, durationBeats: 0.45, velocity: 0.78 });
+        notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart + 1.5, durationBeats: 0.75, velocity: 0.88 });
+        if (beatsPerBar >= 4) {
+          notes.push({ id: createNoteId('lead'), midi: octave, startBeat: barStart + 2.5, durationBeats: 0.45, velocity: 0.84 });
+          notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart + 3, durationBeats: 0.75, velocity: 0.8 });
+        }
+      } else if (style === 'boss') {
+        // Urgent high-energy heroic motif
+        const motif: Array<[number, number, number]> = [
+          [0, r, 0.5],
+          [0.5, fifth, 0.5],
+          [1, octave, 0.75],
+          [2, fifth, 0.5],
+          [2.5, third, 0.5],
+          [3, fifth, 0.9],
+        ];
+        for (const [offset, midi, dur] of motif) {
+          if (offset >= beatsPerBar) continue;
+          notes.push({ id: createNoteId('lead'), midi, startBeat: barStart + offset, durationBeats: dur, velocity: 0.9 });
+        }
       } else {
-        notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart + 1.5, durationBeats: 1, velocity: 0.82 });
+        // Balanced: sparse musical motif anchored on chord tones
+        notes.push({ id: createNoteId('lead'), midi: r, startBeat: barStart, durationBeats: 1, velocity: 0.85 });
+        if (beatsPerBar >= 4) {
+          notes.push({ id: createNoteId('lead'), midi: third, startBeat: barStart + 1.5, durationBeats: 0.5, velocity: 0.78 });
+          notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart + 2, durationBeats: 1.5, velocity: 0.88 });
+        } else {
+          notes.push({ id: createNoteId('lead'), midi: fifth, startBeat: barStart + 1.5, durationBeats: 1, velocity: 0.82 });
+        }
       }
     }
   }

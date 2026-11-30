@@ -4,6 +4,7 @@ import {
   DawProject,
   DrawingTool,
   DRUM_LANES,
+  GrooveStyle,
   InstrumentPresetId,
   MidiNote,
   PitchClass,
@@ -24,8 +25,10 @@ import {
   generateStemPatternForChords,
   getBeatsPerBar,
   getScaleChordOptions,
+  isPitchInScale,
   remapNotesToScale,
   shiftMidiByScaleSteps,
+  snapMidiToScale,
 } from '../theory/musicTheory';
 import { audioEngine } from '../audio/audioEngine';
 
@@ -88,6 +91,8 @@ interface DawState {
   activeStemId: StemId;
   isPlaying: boolean;
   isRecording: boolean;
+  metronomeEnabled: boolean;
+  countInBeat: number | null;
   audioUnlocked: boolean;
   masterVolumeDb: number; // -40..+4
   masterMuted: boolean;
@@ -185,14 +190,18 @@ interface DawState {
   pausePlayback: () => void;
   stopPlayback: () => void;
   toggleRecord: () => void;
+  toggleMetronome: () => void;
   markAudioUnlocked: () => void;
   setMasterVolume: (volumeDb: number) => void;
   toggleMasterMute: () => void;
 
   // Chords & Beginner helpers
   setBarChord: (bar: number, chord: Omit<ChordEvent, 'bar'>) => void;
-  autoFillStemFromChords: (stemId: StemId) => void;
+  autoFillStemFromChords: (stemId: StemId, style?: GrooveStyle) => void;
   clearStemNotes: (stemId: StemId) => void;
+  duplicateNotes: (stemId: StemId, noteIds: string[]) => void;
+  copyBarToAllBars: (stemId: StemId, sourceBar?: number) => void;
+  snapOffKeyNotes: (stemId: StemId) => void;
 
   // Stem mixer & vertical intensity
   setStemInstrument: (
@@ -264,6 +273,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   activeStemId: '05_Lead_Melody',
   isPlaying: false,
   isRecording: false,
+  metronomeEnabled: false,
+  countInBeat: null,
   audioUnlocked: false,
   masterVolumeDb: -2,
   masterMuted: false,
@@ -730,30 +741,56 @@ export const useDawStore = create<DawState>((set, get) => ({
   setQwertyOctave: (oct) => set({ qwertyOctave: Math.max(2, Math.min(6, oct)) }),
 
   togglePlay: async () => {
-    const { isPlaying, project } = get();
-    const section = get().getActiveSection();
+    const { isPlaying, isRecording, countInBeat, project } = get();
+    if (countInBeat !== null) {
+      audioEngine.cancelCountIn();
+      set({ countInBeat: null });
+      return;
+    }
     if (isPlaying) {
       audioEngine.pause();
       set({ isPlaying: false });
     } else {
-      await audioEngine.play(project, section);
-      set({ isPlaying: true, audioUnlocked: true });
+      if (isRecording) {
+        const beatsPerBar = getBeatsPerBar(project.timeSignature);
+        const completed = await audioEngine.playCountIn(project.bpm, beatsPerBar, (b) => {
+          set({ countInBeat: b });
+        });
+        if (!completed) {
+          set({ countInBeat: null });
+          return;
+        }
+      }
+      const latest = get();
+      await audioEngine.play(latest.project, latest.getActiveSection());
+      set({ isPlaying: true, audioUnlocked: true, countInBeat: null });
     }
   },
 
   pausePlayback: () => {
+    if (get().countInBeat !== null) {
+      audioEngine.cancelCountIn();
+      set({ countInBeat: null });
+      return;
+    }
     if (!get().isPlaying) return;
     audioEngine.pause();
-    set({ isPlaying: false });
+    set({ isPlaying: false, countInBeat: null });
   },
 
   stopPlayback: () => {
     audioEngine.setSequenceMode(false);
     audioEngine.stop();
-    set({ isPlaying: false, isRecording: false, sequencePlayIndex: null });
+    set({ isPlaying: false, isRecording: false, sequencePlayIndex: null, countInBeat: null });
   },
 
   toggleRecord: () => set((s) => ({ isRecording: !s.isRecording })),
+  toggleMetronome: () =>
+    set((s) => {
+      const next = !s.metronomeEnabled;
+      audioEngine.setMetronomeEnabled(next);
+      return { metronomeEnabled: next };
+    }),
   markAudioUnlocked: () => set({ audioUnlocked: true }),
 
   setMasterVolume: (volumeDb) => {
@@ -784,7 +821,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     }));
   },
 
-  autoFillStemFromChords: (stemId) => {
+  autoFillStemFromChords: (stemId, style = 'balanced') => {
     const prev = get().project;
     const nextProject = updateActiveSection(prev, (sec) => {
       const generated = generateStemPatternForChords(
@@ -794,6 +831,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         prev.timeSignature,
         sec.root,
         sec.scaleId,
+        style,
       );
       return {
         ...sec,
@@ -806,6 +844,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     saveProjectToStorage(nextProject);
     set((state) => ({
       project: nextProject,
+      selectedNoteIds: [],
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
     syncAudio(nextProject);
@@ -818,6 +857,134 @@ export const useDawStore = create<DawState>((set, get) => ({
       stems: {
         ...sec.stems,
         [stemId]: { ...sec.stems[stemId], notes: [] },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: [],
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  duplicateNotes: (stemId, noteIds) => {
+    if (noteIds.length === 0) return;
+    const prev = get().project;
+    const sec = get().getActiveSection();
+    const stem = sec.stems[stemId];
+    if (!stem) return;
+    const idSet = new Set(noteIds);
+    const selected = stem.notes.filter((n) => idSet.has(n.id));
+    if (selected.length === 0) return;
+
+    const beatsPerBar = getBeatsPerBar(prev.timeSignature);
+    const totalBeats = sec.bars * beatsPerBar;
+    const minStart = Math.min(...selected.map((n) => n.startBeat));
+    const maxEnd = Math.max(...selected.map((n) => n.startBeat + n.durationBeats));
+    const rawSpan = maxEnd - minStart;
+    // Align duplicate offset cleanly to beats or bars so loops stay rhythmic
+    const shiftBeats =
+      rawSpan >= beatsPerBar
+        ? Math.ceil(rawSpan / beatsPerBar) * beatsPerBar
+        : Math.max(get().quantizeGrid, Math.ceil(rawSpan / get().quantizeGrid) * get().quantizeGrid);
+
+    const copies: MidiNote[] = [];
+    for (const n of selected) {
+      const nextStart = n.startBeat + shiftBeats;
+      if (nextStart >= totalBeats) continue;
+      copies.push({
+        ...n,
+        id: createNoteId('dup'),
+        startBeat: nextStart,
+        durationBeats: Math.min(n.durationBeats, totalBeats - nextStart),
+      });
+    }
+    if (copies.length === 0) return;
+
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      stems: {
+        ...s.stems,
+        [stemId]: {
+          ...s.stems[stemId],
+          notes: [...s.stems[stemId].notes, ...copies],
+        },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: copies.map((c) => c.id),
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  copyBarToAllBars: (stemId, sourceBar = 0) => {
+    const prev = get().project;
+    const sec = get().getActiveSection();
+    const stem = sec.stems[stemId];
+    if (!stem || sec.bars <= 1) return;
+
+    const beatsPerBar = getBeatsPerBar(prev.timeSignature);
+    const barStart = sourceBar * beatsPerBar;
+    const barEnd = barStart + beatsPerBar;
+    const sourceNotes = stem.notes.filter(
+      (n) => n.startBeat >= barStart && n.startBeat < barEnd,
+    );
+    if (sourceNotes.length === 0) return;
+
+    const repeated: MidiNote[] = [];
+    for (let bar = 0; bar < sec.bars; bar++) {
+      const targetBarStart = bar * beatsPerBar;
+      for (const n of sourceNotes) {
+        const offsetInBar = n.startBeat - barStart;
+        repeated.push({
+          ...n,
+          id: bar === sourceBar ? n.id : createNoteId('bar'),
+          startBeat: targetBarStart + offsetInBar,
+          durationBeats: Math.min(n.durationBeats, beatsPerBar - offsetInBar),
+        });
+      }
+    }
+
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      stems: {
+        ...s.stems,
+        [stemId]: { ...s.stems[stemId], notes: repeated },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: [],
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  snapOffKeyNotes: (stemId) => {
+    const prev = get().project;
+    const sec = get().getActiveSection();
+    const stem = sec.stems[stemId];
+    if (!stem || stem.isDrum) return;
+
+    const hasOffKey = stem.notes.some((n) => !isPitchInScale(n.midi, sec.root, sec.scaleId));
+    if (!hasOffKey) return;
+
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      stems: {
+        ...s.stems,
+        [stemId]: {
+          ...s.stems[stemId],
+          notes: s.stems[stemId].notes.map((n) => ({
+            ...n,
+            midi: snapMidiToScale(n.midi, s.root, s.scaleId),
+          })),
+        },
       },
     }));
     saveProjectToStorage(nextProject);

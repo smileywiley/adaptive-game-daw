@@ -15,6 +15,7 @@ export type TimeSignature = '4/4' | '3/4' | '5/4';
 export type ChordQuality = 'maj' | 'min' | 'dim' | 'aug' | 'dom7' | 'min7' | 'maj7' | 'sus2' | 'sus4' | 'power';
 
 export type TensionLevel = 'low' | 'medium' | 'high';
+export type GrooveStyle = 'balanced' | 'calm' | 'bouncy' | 'boss';
 
 export type NoteRole = 'root' | 'third' | 'fifth' | 'seventh' | 'scale' | 'outside';
 

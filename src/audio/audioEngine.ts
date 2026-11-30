@@ -40,6 +40,10 @@ class DawAudioEngine {
   private voices: Partial<Record<StemId, SynthVoiceWrapper>> = {};
   private stingerVoices: Partial<Record<StemId, SynthVoiceWrapper>> = {};
   private previewVoice: Tone.PolySynth | null = null;
+  private metronomeVoice: Tone.Synth | null = null;
+  private metronomeEnabled = false;
+  private countInTimers: number[] = [];
+  private countInResolve: ((completed: boolean) => void) | null = null;
   private scheduledEventIds: number[] = [];
   private loopBeats = 16;
   private currentBpm = 110;
@@ -61,6 +65,10 @@ class DawAudioEngine {
 
   setSequenceMode(enabled: boolean): void {
     this.sequenceMode = enabled;
+  }
+
+  setMetronomeEnabled(enabled: boolean): void {
+    this.metronomeEnabled = enabled;
   }
 
   // Pending horizontal transition state
@@ -166,6 +174,68 @@ class DawAudioEngine {
     return this.previewVoice;
   }
 
+  private getOrCreateMetronomeVoice(): Tone.Synth {
+    const master = this.ensureMasterBus();
+    if (!this.metronomeVoice) {
+      this.metronomeVoice = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.002, decay: 0.045, sustain: 0, release: 0.02 },
+      }).connect(master);
+      this.metronomeVoice.volume.value = -9;
+    }
+    return this.metronomeVoice;
+  }
+
+  cancelCountIn(): void {
+    for (const id of this.countInTimers) {
+      window.clearTimeout(id);
+    }
+    this.countInTimers = [];
+    if (this.countInResolve) {
+      const resolve = this.countInResolve;
+      this.countInResolve = null;
+      resolve(false);
+    }
+  }
+
+  /** Plays a 1-bar count-in (1-2-3-4) before live recording begins. Returns false if cancelled. */
+  async playCountIn(
+    bpm: number,
+    beatsPerBar: number,
+    onBeat?: (beatNum: number | null) => void,
+  ): Promise<boolean> {
+    this.cancelCountIn();
+    await this.ensureStarted();
+    const click = this.getOrCreateMetronomeVoice();
+    const secPerBeat = 60 / Math.max(40, bpm);
+    const startTime = Tone.now() + 0.04;
+
+    return new Promise<boolean>((resolve) => {
+      this.countInResolve = resolve;
+      for (let i = 0; i < beatsPerBar; i++) {
+        const beatTime = startTime + i * secPerBeat;
+        const freq = i === 0 ? 1244.5 : 880; // Crisp woodblock D#6 on beat 1, A5 on beats 2..N
+        click.triggerAttackRelease(freq, 0.035, beatTime, i === 0 ? 0.95 : 0.65);
+        const uiDelayMs = Math.max(0, Math.round((beatTime - Tone.now()) * 1000));
+        this.countInTimers.push(
+          window.setTimeout(() => {
+            onBeat?.(i + 1);
+          }, uiDelayMs),
+        );
+      }
+
+      const doneDelayMs = Math.max(50, Math.round((startTime + beatsPerBar * secPerBeat - Tone.now()) * 1000));
+      this.countInTimers.push(
+        window.setTimeout(() => {
+          this.countInTimers = [];
+          this.countInResolve = null;
+          onBeat?.(null);
+          resolve(true);
+        }, doneDelayMs),
+      );
+    });
+  }
+
   setSimulationIntensity(intensity: number | null, section?: SongSection): void {
     this.simulationIntensity = intensity;
     if (section && this.isContextRunning()) {
@@ -261,6 +331,22 @@ class DawAudioEngine {
         }, startTimeSec);
         this.scheduledEventIds.push(eventId);
       }
+    }
+
+    // Schedule lightweight metronome beat clicks (instant toggleable during playback)
+    for (let beat = 0; beat < this.loopBeats; beat++) {
+      const isBarDownbeat = beat % beatsPerBar === 0;
+      const clickId = transport.schedule((time) => {
+        if (!this.metronomeEnabled) return;
+        const click = this.getOrCreateMetronomeVoice();
+        click.triggerAttackRelease(
+          isBarDownbeat ? 1244.5 : 880,
+          0.035,
+          time,
+          isBarDownbeat ? 0.9 : 0.58,
+        );
+      }, beat * secPerBeat);
+      this.scheduledEventIds.push(clickId);
     }
 
     // Schedule auto-flow (Song Sequence, Intro -> Next Section, or Outro -> Stop) sample-accurately at loop end
@@ -479,6 +565,7 @@ class DawAudioEngine {
 
   stop(): void {
     this.cancelPendingTransition();
+    this.cancelCountIn();
     this.clearDuckTimer();
     this.loopDuckBus?.volume.rampTo(0, 0.05);
     const transport = Tone.getTransport();
@@ -493,6 +580,7 @@ class DawAudioEngine {
 
   pause(): void {
     this.cancelPendingTransition();
+    this.cancelCountIn();
     this.seekBeat = this.getCurrentBeat();
     Tone.getTransport().pause();
     for (const stemId of STEM_ORDER) {
