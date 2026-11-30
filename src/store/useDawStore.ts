@@ -114,6 +114,7 @@ interface DawState {
   instrumentModalOpen: boolean;
   exportModalOpen: boolean;
   flowMapOpen: boolean;
+  sequenceModalOpen: boolean;
   simulatorOpen: boolean;
   highlightedLegendTier: LegendTier | null;
 
@@ -135,6 +136,7 @@ interface DawState {
   setInstrumentModalOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setFlowMapOpen: (open: boolean) => void;
+  setSequenceModalOpen: (open: boolean) => void;
   setSimulatorOpen: (open: boolean) => void;
   setHighlightedLegendTier: (tier: LegendTier | null) => void;
   setSimulatorEnabled: (enabled: boolean) => void;
@@ -284,6 +286,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   instrumentModalOpen: false,
   exportModalOpen: false,
   flowMapOpen: false,
+  sequenceModalOpen: false,
   simulatorOpen: false,
   highlightedLegendTier: null,
   simulatorEnabled: false,
@@ -310,6 +313,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({ exportModalOpen: open });
   },
   setFlowMapOpen: (open) => set({ flowMapOpen: open }),
+  setSequenceModalOpen: (open) => set({ sequenceModalOpen: open }),
   setSimulatorOpen: (open) => set({ simulatorOpen: open }),
   setHighlightedLegendTier: (highlightedLegendTier) => set({ highlightedLegendTier }),
 

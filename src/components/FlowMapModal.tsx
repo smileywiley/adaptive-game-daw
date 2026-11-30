@@ -1,15 +1,11 @@
 import React from 'react';
 import {
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   GitBranch,
-  ListOrdered,
   Play,
   Plus,
   Repeat,
   Square,
-  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -56,21 +52,16 @@ export const FlowMapModal: React.FC = () => {
   const project = useDawStore((s) => s.project);
   const activeSection = useDawStore((s) => s.getActiveSection());
   const isPlaying = useDawStore((s) => s.isPlaying);
-  const sequencePlayIndex = useDawStore((s) => s.sequencePlayIndex);
 
   const setFlowMapOpen = useDawStore((s) => s.setFlowMapOpen);
   const setActiveSection = useDawStore((s) => s.setActiveSection);
   const addSection = useDawStore((s) => s.addSection);
   const setSectionFlow = useDawStore((s) => s.setSectionFlow);
   const setSectionTransitionRule = useDawStore((s) => s.setSectionTransitionRule);
-  const setSongSequence = useDawStore((s) => s.setSongSequence);
-  const setLoopSequence = useDawStore((s) => s.setLoopSequence);
-  const startSequencePlayback = useDawStore((s) => s.startSequencePlayback);
   const requestStateTransition = useDawStore((s) => s.requestStateTransition);
   const triggerStinger = useDawStore((s) => s.triggerStinger);
   const togglePlay = useDawStore((s) => s.togglePlay);
   const pausePlayback = useDawStore((s) => s.pausePlayback);
-  const stopPlayback = useDawStore((s) => s.stopPlayback);
 
   if (!isOpen) return null;
 
@@ -206,196 +197,8 @@ export const FlowMapModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Flowchart Canvas + Song Sequence */}
+        {/* Flowchart Canvas */}
         <div className="flex-1 overflow-auto p-4 space-y-4 bg-zinc-950/70">
-          {/* Song Sequence (Ordered Arrangement — reuse any state multiple times) */}
-          {(() => {
-            const sectionMap = new Map(project.sections.map((s) => [s.id, s]));
-            const sequenceIds = (project.songSequence ?? []).filter((id) => sectionMap.has(id));
-            const totalSeqBars = sequenceIds.reduce(
-              (sum, id) => sum + (sectionMap.get(id)?.bars ?? 0),
-              0,
-            );
-            const isSequencePlaying = isPlaying && sequencePlayIndex !== null;
-
-            const moveStep = (fromIdx: number, toIdx: number) => {
-              if (toIdx < 0 || toIdx >= sequenceIds.length) return;
-              const next = [...sequenceIds];
-              const [item] = next.splice(fromIdx, 1);
-              next.splice(toIdx, 0, item);
-              setSongSequence(next);
-            };
-
-            const removeStep = (idx: number) => {
-              const next = sequenceIds.filter((_, i) => i !== idx);
-              setSongSequence(next);
-            };
-
-            return (
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ListOrdered className="w-4 h-4 text-amber-400" />
-                    <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-                        Song Sequence (Playlist)
-                        {sequenceIds.length > 0 && (
-                          <span className="ml-2 font-mono font-normal text-[10px] text-zinc-400">
-                            {sequenceIds.length} steps · {totalSeqBars} bars
-                          </span>
-                        )}
-                      </h3>
-                      <p className="text-[10px] text-zinc-400">
-                        Chain any state as many times as you want (e.g. Exploration → Alert → Exploration → Combat).
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(project.loopSequence)}
-                        onChange={(e) => setLoopSequence(e.target.checked)}
-                        className="accent-amber-500"
-                      />
-                      Loop
-                    </label>
-
-                    {isSequencePlaying ? (
-                      <button
-                        onClick={() => stopPlayback()}
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 text-xs font-semibold cursor-pointer transition"
-                      >
-                        <Square className="w-3 h-3 fill-current" />
-                        Stop
-                      </button>
-                    ) : (
-                      <button
-                        disabled={sequenceIds.length === 0}
-                        onClick={() => void startSequencePlayback(0)}
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold cursor-pointer transition"
-                      >
-                        <Play className="w-3 h-3 fill-current" />
-                        Play Sequence
-                      </button>
-                    )}
-
-                    {sequenceIds.length > 0 && (
-                      <button
-                        onClick={() => {
-                          if (isSequencePlaying) stopPlayback();
-                          setSongSequence([]);
-                        }}
-                        className="p-1.5 rounded-md bg-zinc-950 hover:bg-rose-950/60 border border-zinc-800 text-zinc-400 hover:text-rose-300 cursor-pointer transition"
-                        title="Clear sequence"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Ordered Sequence Chain */}
-                {sequenceIds.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {sequenceIds.map((secId, idx) => {
-                      const sec = sectionMap.get(secId);
-                      if (!sec) return null;
-                      const role: SectionRole = sec.role ?? 'loop';
-                      const meta = ROLE_META[role];
-                      const isCurrentStep = isSequencePlaying && sequencePlayIndex === idx;
-
-                      return (
-                        <React.Fragment key={`${secId}_${idx}`}>
-                          <div
-                            className={`flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg border text-xs transition ${
-                              isCurrentStep
-                                ? 'bg-amber-500/25 border-amber-400 ring-2 ring-amber-400/50 text-amber-100'
-                                : `${meta.bg} ${meta.border} text-zinc-100`
-                            }`}
-                          >
-                            <button
-                              onClick={() => void startSequencePlayback(idx)}
-                              className="flex items-center gap-1.5 font-semibold cursor-pointer hover:underline"
-                              title={`Play sequence starting from step ${idx + 1} (${sec.name})`}
-                            >
-                              <span className="text-[10px] font-mono text-zinc-400">{idx + 1}.</span>
-                              <span>{sec.name}</span>
-                            </button>
-                            <div className="flex items-center ml-1 border-l border-zinc-700/60 pl-1">
-                              <button
-                                disabled={idx === 0}
-                                onClick={() => moveStep(idx, idx - 1)}
-                                className="p-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-25 cursor-pointer"
-                                title="Move left"
-                              >
-                                <ChevronLeft className="w-3 h-3" />
-                              </button>
-                              <button
-                                disabled={idx === sequenceIds.length - 1}
-                                onClick={() => moveStep(idx, idx + 1)}
-                                className="p-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-25 cursor-pointer"
-                                title="Move right"
-                              >
-                                <ChevronRight className="w-3 h-3" />
-                              </button>
-                              <button
-                                onClick={() => removeStep(idx)}
-                                className="p-0.5 text-zinc-400 hover:text-rose-300 cursor-pointer"
-                                title="Remove step"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                          {idx < sequenceIds.length - 1 && (
-                            <ArrowRight className="w-3.5 h-3.5 text-amber-400/70 shrink-0" />
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                    {project.loopSequence && (
-                      <span
-                        className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-[10px] text-amber-300"
-                        title="Loops back to Step 1"
-                      >
-                        <Repeat className="w-3 h-3" />
-                        Step 1
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-zinc-500 italic">
-                    No steps yet — click any state below to add it to your song sequence.
-                  </div>
-                )}
-
-                {/* 1-Click Append Buttons for every non-stinger state */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-800/80">
-                  <span className="text-[10px] uppercase tracking-wider text-zinc-500 mr-1">
-                    Add Step:
-                  </span>
-                  {mainFlowSections.map((sec) => {
-                    const role: SectionRole = sec.role ?? 'loop';
-                    const meta = ROLE_META[role];
-                    return (
-                      <button
-                        key={sec.id}
-                        onClick={() => setSongSequence([...sequenceIds, sec.id])}
-                        className={`flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium hover:brightness-125 cursor-pointer transition ${meta.bg} ${meta.border} text-zinc-100`}
-                        title={`Append ${sec.name} to the Song Sequence`}
-                      >
-                        <Plus className="w-3 h-3" />
-                        {sec.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })()}
-
           <div className="relative rounded-xl border border-zinc-800 bg-zinc-950 overflow-auto">
             <div style={{ width: canvasW, height: canvasH }} className="relative">
               {/* SVG Arrows Layer */}
