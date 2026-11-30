@@ -9,7 +9,7 @@ import {
   getScaleChordOptions,
   STEM_COACHING_TIPS,
 } from '../theory/musicTheory';
-import { STEM_ORDER } from '../types/daw';
+import { ChordQuality, GrooveStyle, STEM_ORDER } from '../types/daw';
 import { audioEngine } from '../audio/audioEngine';
 
 interface ChordTrackProps {
@@ -24,6 +24,26 @@ const TENSION_STYLES = {
   high: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
 };
 
+const CHORD_FLAVORS: Array<{ quality: ChordQuality; label: string; hint: string }> = [
+  { quality: 'maj', label: 'Maj', hint: 'Bright & happy major triad' },
+  { quality: 'min', label: 'Min', hint: 'Moody / emotional minor triad' },
+  { quality: 'sus2', label: 'sus2', hint: 'Open, floating RPG / exploration feel' },
+  { quality: 'sus4', label: 'sus4', hint: 'Suspended tension that wants to resolve' },
+  { quality: 'maj7', label: 'maj7', hint: 'Warm, dreamy town / lo-fi feel' },
+  { quality: 'min7', label: 'm7', hint: 'Smooth, cozy / mellow minor 7th' },
+  { quality: 'dom7', label: '7', hint: 'Strong turnaround / pull back to home' },
+  { quality: 'power', label: '5', hint: 'Punchy rock / boss-fight power chord' },
+  { quality: 'dim', label: 'dim', hint: 'Dark, eerie / suspenseful diminished' },
+  { quality: 'aug', label: 'aug', hint: 'Mysterious, sci-fi / dreamlike augmented' },
+];
+
+const GROOVE_STYLES: Array<{ id: GrooveStyle; label: string; hint: string }> = [
+  { id: 'balanced', label: 'Balanced', hint: 'Versatile all-around game groove' },
+  { id: 'calm', label: 'Calm', hint: 'Sparse, ambient exploration / town feel' },
+  { id: 'bouncy', label: 'Bouncy', hint: 'Syncopated adventure / platformer groove' },
+  { id: 'boss', label: 'Boss', hint: 'Driving, high-energy combat / boss rhythm' },
+];
+
 export const ChordTrack: React.FC<ChordTrackProps> = ({
   keyGutterWidth,
   barWidthPx,
@@ -35,6 +55,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
   const autoFillStemFromChords = useDawStore((s) => s.autoFillStemFromChords);
   const [editingBar, setEditingBar] = useState<number | null>(null);
   const [showCadenceHelper, setShowCadenceHelper] = useState(false);
+  const [grooveStyle, setGrooveStyle] = useState<GrooveStyle>('balanced');
 
   const chordOptions = getScaleChordOptions(section.root, section.scaleId);
   const cadenceOptions = getCadenceSuggestions(section.root, section.scaleId);
@@ -210,13 +231,73 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
             })}
           </div>
 
+          {/* Chord Flavor Modifier (change quality of current bar's chord in 1 click) */}
+          {activeBarChord && (
+            <div className="mt-3 pt-2.5 border-t border-zinc-800">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Chord Flavor ({formatChordName(activeBarChord)})
+                </span>
+                <span className="text-[9px] text-zinc-500">Swap color while keeping root</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {CHORD_FLAVORS.map((f) => {
+                  const isActiveFlavor = activeBarChord.quality === f.quality;
+                  return (
+                    <button
+                      key={f.quality}
+                      onClick={() => {
+                        setBarChord(editingBar, {
+                          root: activeBarChord.root,
+                          quality: f.quality,
+                          romanNumeral: activeBarChord.romanNumeral,
+                          tensionLevel:
+                            f.quality === 'dim' || f.quality === 'aug' || f.quality === 'dom7'
+                              ? 'high'
+                              : f.quality === 'sus2' || f.quality === 'sus4'
+                                ? 'medium'
+                                : activeBarChord.tensionLevel,
+                          vibeLabel: f.hint,
+                        });
+                        audition({ root: activeBarChord.root, quality: f.quality });
+                      }}
+                      title={f.hint}
+                      className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold transition cursor-pointer ${
+                        isActiveFlavor
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                          : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-amber-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Auto-Fill Stems from Chord Progression */}
           <div className="mt-3 pt-2.5 border-t border-zinc-800">
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                Auto-Fill Stems from Chords
+                Auto-Fill Stems
               </span>
-              <span className="text-[9px] text-zinc-500">Generates starter pattern for full loop</span>
+              <div className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded p-0.5">
+                {GROOVE_STYLES.map((g) => (
+                  <button
+                    key={g.id}
+                    onClick={() => setGrooveStyle(g.id)}
+                    title={g.hint}
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition cursor-pointer ${
+                      grooveStyle === g.id
+                        ? 'bg-cyan-500/25 text-cyan-200'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {STEM_ORDER.map((stemId) => {
@@ -226,13 +307,13 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
                 return (
                   <button
                     key={stemId}
-                    onClick={() => autoFillStemFromChords(stemId)}
+                    onClick={() => autoFillStemFromChords(stemId, grooveStyle)}
                     className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] font-medium transition cursor-pointer ${
                       isSelectedStem
                         ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/50 text-cyan-200'
                         : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-800 text-cyan-300'
                     }`}
-                    title={`Generate a starter pattern for ${stem.name} matching your current chord progression`}
+                    title={`Generate a ${grooveStyle} starter pattern for ${stem.name} matching your current chord progression`}
                   >
                     <span
                       className="w-2 h-2 rounded-full shrink-0"

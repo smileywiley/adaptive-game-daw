@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Copy,
   Eraser,
   FoldVertical,
   Lock,
@@ -18,7 +19,8 @@ export const PianoRollToolbar: React.FC = () => {
   const scaleLock = useDawStore((s) => s.scaleLock);
   const foldToScale = useDawStore((s) => s.foldToScale);
   const activeStemId = useDawStore((s) => s.activeStemId);
-  const activeStem = useDawStore((s) => s.getActiveSection().stems[s.activeStemId]);
+  const section = useDawStore((s) => s.getActiveSection());
+  const activeStem = section.stems[activeStemId];
   const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
 
   const setTool = useDawStore((s) => s.setTool);
@@ -27,6 +29,8 @@ export const PianoRollToolbar: React.FC = () => {
   const setFoldToScale = useDawStore((s) => s.setFoldToScale);
   const setSelectedNoteIds = useDawStore((s) => s.setSelectedNoteIds);
   const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
+  const duplicateNotes = useDawStore((s) => s.duplicateNotes);
+  const copyBarToAllBars = useDawStore((s) => s.copyBarToAllBars);
 
   const tools: { id: DrawingTool; label: string; icon: React.ReactNode; hint: string }[] = [
     {
@@ -45,7 +49,7 @@ export const PianoRollToolbar: React.FC = () => {
       id: 'select',
       label: 'Select / Move',
       icon: <MousePointer2 className="w-3.5 h-3.5" />,
-      hint: 'Drag empty space to box-select notes, drag any selected note to move as a group, Arrow Up/Down to shift, Delete to remove',
+      hint: 'Drag empty space to box-select notes, drag any selected note to move as a group, Ctrl+D to duplicate, Arrow Up/Down to shift, Delete to remove',
     },
     {
       id: 'erase',
@@ -133,6 +137,30 @@ export const PianoRollToolbar: React.FC = () => {
             </button>
           )}
         </div>
+
+        {/* Duplicate Selection (Ctrl+D) or Copy Bar 1 -> All Bars */}
+        {selectedNoteIds.length > 0 ? (
+          <button
+            onClick={() => duplicateNotes(activeStemId, selectedNoteIds)}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-cyan-300 cursor-pointer transition"
+            title="Duplicate selected notes right after the selection (Ctrl/Cmd + D)"
+          >
+            <Copy className="w-3 h-3" />
+            Dup
+          </button>
+        ) : (
+          section.bars > 1 && (
+            <button
+              disabled={activeStem.notes.length === 0}
+              onClick={() => copyBarToAllBars(activeStemId, 0)}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+              title="Repeat Bar 1 across all bars (great for building an A-A-A-B pattern!)"
+            >
+              <Copy className="w-3 h-3" />
+              Bar 1 → All
+            </button>
+          )
+        )}
 
         {selectedNoteIds.length > 0 && (
           <button

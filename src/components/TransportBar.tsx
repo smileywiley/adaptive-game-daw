@@ -10,6 +10,7 @@ import {
   Play,
   Sparkles,
   Square,
+  Timer,
   Undo2,
   Upload,
   Usb,
@@ -25,6 +26,8 @@ export const TransportBar: React.FC = () => {
   const section = useDawStore((s) => s.getActiveSection());
   const isPlaying = useDawStore((s) => s.isPlaying);
   const isRecording = useDawStore((s) => s.isRecording);
+  const metronomeEnabled = useDawStore((s) => s.metronomeEnabled);
+  const countInBeat = useDawStore((s) => s.countInBeat);
   const masterVolumeDb = useDawStore((s) => s.masterVolumeDb);
   const masterMuted = useDawStore((s) => s.masterMuted);
   const autoRemap = useDawStore((s) => s.autoRemapOnKeyChange);
@@ -39,6 +42,7 @@ export const TransportBar: React.FC = () => {
   const togglePlay = useDawStore((s) => s.togglePlay);
   const stopPlayback = useDawStore((s) => s.stopPlayback);
   const toggleRecord = useDawStore((s) => s.toggleRecord);
+  const toggleMetronome = useDawStore((s) => s.toggleMetronome);
   const setMasterVolume = useDawStore((s) => s.setMasterVolume);
   const toggleMasterMute = useDawStore((s) => s.toggleMasterMute);
   const setBpm = useDawStore((s) => s.setBpm);
@@ -136,12 +140,30 @@ export const TransportBar: React.FC = () => {
                 ? 'bg-rose-500/20 text-rose-400 border border-rose-500/50 animate-pulse'
                 : 'text-zinc-400 hover:text-rose-300 hover:bg-zinc-800'
             }`}
-            title="Arm Live Quantized Recording (Play + QWERTY or Mini MIDI keyboard)"
+            title="Arm Live Quantized Recording (plays a 1-bar count-in before recording on QWERTY or Mini MIDI keyboard)"
           >
             <Circle className="w-3 h-3 fill-current" />
             Rec
           </button>
+          <button
+            onClick={toggleMetronome}
+            className={`px-2 py-1 rounded flex items-center gap-1 text-xs font-semibold transition cursor-pointer ${
+              metronomeEnabled
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
+                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+            }`}
+            title="Toggle Metronome Click Track during playback"
+          >
+            <Timer className="w-3.5 h-3.5" />
+            Click
+          </button>
         </div>
+
+        {countInBeat !== null && (
+          <span className="px-2.5 py-1 rounded-md bg-rose-500/25 border border-rose-400/60 text-rose-200 text-xs font-mono font-bold animate-pulse">
+            Count-In: {countInBeat}
+          </span>
+        )}
 
         {isPlaying && sequencePlayIndex !== null && (project.songSequence?.length ?? 0) > 0 && (
           <button

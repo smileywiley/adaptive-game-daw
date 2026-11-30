@@ -593,6 +593,13 @@ export const PianoRollCanvas: React.FC = () => {
         return;
       }
 
+      // Ctrl/Cmd + D: duplicate selected notes
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && state.selectedNoteIds.length > 0) {
+        e.preventDefault();
+        state.duplicateNotes(state.activeStemId, state.selectedNoteIds);
+        return;
+      }
+
       if (e.key === 'Escape' && state.selectedNoteIds.length > 0) {
         state.setSelectedNoteIds([]);
         return;
