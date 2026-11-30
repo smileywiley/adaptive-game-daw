@@ -4,6 +4,7 @@ import {
   Copy,
   GitBranch,
   Layers,
+  ListOrdered,
   Plus,
   Repeat,
   Square,
@@ -32,6 +33,7 @@ export const SectionTabsBar: React.FC = () => {
   const setSectionFlow = useDawStore((s) => s.setSectionFlow);
   const setSectionTransitionRule = useDawStore((s) => s.setSectionTransitionRule);
   const setFlowMapOpen = useDawStore((s) => s.setFlowMapOpen);
+  const setSequenceModalOpen = useDawStore((s) => s.setSequenceModalOpen);
   const pausePlayback = useDawStore((s) => s.pausePlayback);
 
   const activeRole: SectionRole = activeSection.role ?? 'loop';
@@ -146,6 +148,18 @@ export const SectionTabsBar: React.FC = () => {
         >
           <GitBranch className="w-3 h-3" />
           Flow Map
+        </button>
+
+        <button
+          onClick={() => setSequenceModalOpen(true)}
+          className="flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 cursor-pointer shrink-0 transition"
+          title="Open Song Sequence (Playlist) to arrange and repeat states in order"
+        >
+          <ListOrdered className="w-3 h-3" />
+          Sequence
+          {(project.songSequence?.length ?? 0) > 0 && (
+            <span className="font-mono text-[10px] opacity-80">({project.songSequence!.length})</span>
+          )}
         </button>
 
         <button

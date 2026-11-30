@@ -49,7 +49,7 @@ export const TransportBar: React.FC = () => {
   const setPresetModalOpen = useDawStore((s) => s.setPresetModalOpen);
   const setInstrumentModalOpen = useDawStore((s) => s.setInstrumentModalOpen);
   const setExportModalOpen = useDawStore((s) => s.setExportModalOpen);
-  const setFlowMapOpen = useDawStore((s) => s.setFlowMapOpen);
+  const setSequenceModalOpen = useDawStore((s) => s.setSequenceModalOpen);
   const setSimulatorOpen = useDawStore((s) => s.setSimulatorOpen);
   const setSelectedMidiDeviceId = useDawStore((s) => s.setSelectedMidiDeviceId);
   const undo = useDawStore((s) => s.undo);
@@ -145,9 +145,9 @@ export const TransportBar: React.FC = () => {
 
         {isPlaying && sequencePlayIndex !== null && (project.songSequence?.length ?? 0) > 0 && (
           <button
-            onClick={() => setFlowMapOpen(true)}
-            className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-mono font-semibold cursor-pointer transition"
-            title="Playing Song Sequence — click to open Flow Map"
+            onClick={() => setSequenceModalOpen(true)}
+            className="px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[11px] font-mono font-semibold cursor-pointer transition"
+            title="Playing Song Sequence — click to open Song Sequence window"
           >
             Seq {sequencePlayIndex + 1}/{project.songSequence!.length}
           </button>
