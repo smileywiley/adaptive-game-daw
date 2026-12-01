@@ -44,6 +44,7 @@ class DawAudioEngine {
   private metronomeEnabled = false;
   private countInTimers: number[] = [];
   private countInResolve: ((completed: boolean) => void) | null = null;
+  private suppressedNoteIds = new Map<string, number>();
   private scheduledEventIds: number[] = [];
   private loopBeats = 16;
   private currentBpm = 110;
@@ -69,6 +70,14 @@ class DawAudioEngine {
 
   setMetronomeEnabled(enabled: boolean): void {
     this.metronomeEnabled = enabled;
+  }
+
+  /** Suppresses newly live-recorded notes on the current pass so forward quantization never double-triggers them. */
+  suppressNotesForCurrentPass(noteIds: string[], durationSec: number): void {
+    const until = Tone.now() + Math.max(0.25, durationSec);
+    for (const id of noteIds) {
+      this.suppressedNoteIds.set(id, until);
+    }
   }
 
   // Pending horizontal transition state
@@ -325,6 +334,11 @@ class DawAudioEngine {
         const durationSec = Math.max(0.05, note.durationBeats * secPerBeat);
 
         const eventId = transport.schedule((time) => {
+          const suppressUntil = this.suppressedNoteIds.get(note.id);
+          if (suppressUntil !== undefined) {
+            if (time <= suppressUntil) return;
+            this.suppressedNoteIds.delete(note.id);
+          }
           const voice = this.voices[stemId];
           if (!voice || voice.output.mute) return;
           voice.triggerAttackRelease(note.midi, durationSec, time, note.velocity);
@@ -566,6 +580,7 @@ class DawAudioEngine {
   stop(): void {
     this.cancelPendingTransition();
     this.cancelCountIn();
+    this.suppressedNoteIds.clear();
     this.clearDuckTimer();
     this.loopDuckBus?.volume.rampTo(0, 0.05);
     const transport = Tone.getTransport();

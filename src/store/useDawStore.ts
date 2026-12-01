@@ -1147,6 +1147,10 @@ export const useDawStore = create<DawState>((set, get) => ({
       project: nextProject,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
+    if (get().isPlaying && get().isRecording && createdIds.length > 0) {
+      const suppressSec = Math.max(0.35, (60 / prev.bpm) * get().quantizeGrid * 0.75);
+      audioEngine.suppressNotesForCurrentPass(createdIds, suppressSec);
+    }
     syncAudio(nextProject);
     return createdIds;
   },
