@@ -14,7 +14,9 @@ import {
 import { DRUM_LANES, MidiNote, STEM_ORDER } from '../types/daw';
 import { ChordTrack } from './ChordTrack';
 
-const KEY_GUTTER_WIDTH = 92;
+const KEY_GUTTER_WIDTH = 104;
+const BLACK_KEY_WIDTH = 54;
+const BLACK_KEY_PCS = new Set([1, 3, 6, 8, 10]);
 const BEAT_WIDTH_PX = 64;
 const MELODIC_ROW_HEIGHT = 20;
 const DRUM_ROW_HEIGHT = 46;
@@ -447,14 +449,14 @@ export const PianoRollCanvas: React.FC = () => {
       ctx.fillStyle = '#121216';
       ctx.fillRect(0, 0, KEY_GUTTER_WIDTH, h);
 
-      for (let r = firstRow; r <= lastRow; r++) {
-        const midi = displayedMidis[r];
-        const y = r * rowHeight - scrollTop;
-        const isLive = activeLiveMidis.includes(midi);
-        const isHovered = activeHoverMidi === midi;
-
-        if (activeStem.isDrum) {
+      if (activeStem.isDrum) {
+        for (let r = firstRow; r <= lastRow; r++) {
+          const midi = displayedMidis[r];
+          const y = r * rowHeight - scrollTop;
+          const isLive = activeLiveMidis.includes(midi);
+          const isHovered = activeHoverMidi === midi;
           const lane = DRUM_LANES[r];
+
           ctx.fillStyle = isLive
             ? `${lane.color}44`
             : isHovered
@@ -471,61 +473,153 @@ export const PianoRollCanvas: React.FC = () => {
           ctx.fillStyle = isHovered ? '#cbd5e1' : '#71717a';
           ctx.font = '9px system-ui, sans-serif';
           ctx.fillText(lane.shortName, 10, y + 34);
-        } else {
+        }
+      } else {
+        const chord = section.chords[activeBarForBadges];
+        const extFirstRow = Math.max(0, firstRow - 1);
+        const extLastRow = Math.min(displayedMidis.length - 1, lastRow + 1);
+
+        const getBadgeForRole = (role: string) =>
+          role === 'root'
+            ? 'R'
+            : role === 'third'
+              ? '3'
+              : role === 'fifth'
+                ? '5'
+                : role === 'seventh'
+                  ? '7'
+                  : null;
+
+        // Pass 1: White keys (wider, overlapping into adjacent black-key halves like a real piano)
+        for (let r = extFirstRow; r <= extLastRow; r++) {
+          const midi = displayedMidis[r];
           const pc = midi % 12;
-          const isBlackKey = [1, 3, 6, 8, 10].includes(pc);
-          const chord = section.chords[activeBarForBadges];
+          if (BLACK_KEY_PCS.has(pc)) continue;
+
+          const y = r * rowHeight - scrollTop;
+          const isLive = activeLiveMidis.includes(midi);
+          const isHovered = activeHoverMidi === midi;
           const role = getNoteRole(midi, section.root, section.scaleId, chord);
+
+          // In chromatic mode, white keys expand into half of adjacent black-key rows
+          const expandUp = !foldToScale && BLACK_KEY_PCS.has((pc + 1) % 12) ? rowHeight * 0.5 : 0;
+          const expandDown = !foldToScale && BLACK_KEY_PCS.has((pc + 11) % 12) ? rowHeight * 0.5 : 0;
+          const keyTop = y - expandUp;
+          const keyHeight = rowHeight + expandUp + expandDown;
 
           if (isLive) {
             ctx.fillStyle = '#f59e0b';
           } else if (isHovered) {
-            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#3f3014' : '#1e3a4a';
+            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#fde68a' : '#bae6fd';
           } else if (role === 'outside') {
-            ctx.fillStyle = isBlackKey ? '#0d0d10' : '#17171b';
+            ctx.fillStyle = '#9ca3af';
           } else {
-            ctx.fillStyle = isBlackKey ? '#1f1f26' : '#27272f';
+            ctx.fillStyle = '#e4e4e7';
           }
-          ctx.fillRect(0, y, KEY_GUTTER_WIDTH - 1, rowHeight - 1);
+          ctx.fillRect(0, keyTop, KEY_GUTTER_WIDTH - 1, keyHeight);
 
+          // Crisp key seam divider at bottom of white key
+          ctx.strokeStyle = '#52525b';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(0, keyTop + keyHeight - 0.5);
+          ctx.lineTo(KEY_GUTTER_WIDTH - 1, keyTop + keyHeight - 0.5);
+          ctx.stroke();
+
+          // Subtle right-edge hover accent
           if (isHovered && !isLive) {
-            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#fbbf24' : '#22d3ee';
-            ctx.fillRect(0, y, 3, rowHeight - 1);
+            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#d97706' : '#0284c7';
+            ctx.fillRect(KEY_GUTTER_WIDTH - 4, keyTop, 3, keyHeight - 1);
           }
 
-          // Note name
+          // White key note name (placed on right side clear of black keys)
+          const labelX = BLACK_KEY_WIDTH + 4;
+          ctx.fillStyle = isLive
+            ? '#09090b'
+            : isHovered
+              ? '#09090b'
+              : role === 'outside'
+                ? '#3f3f46'
+                : '#18181b';
+          ctx.font = isHovered || pc === 0
+            ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
+            : '10px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText(midiToNoteName(midi), labelX, y + rowHeight - 6);
+
+          // Chord-tone role badge (R, 3, 5, 7)
+          const badge = getBadgeForRole(role);
+          if (badge) {
+            ctx.fillStyle = role === 'root' ? '#d97706' : 'rgba(217, 119, 6, 0.25)';
+            ctx.beginPath();
+            ctx.roundRect(KEY_GUTTER_WIDTH - 22, y + 3, 16, rowHeight - 6, 3);
+            ctx.fill();
+            ctx.fillStyle = role === 'root' ? '#ffffff' : '#92400e';
+            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
+            ctx.fillText(badge, KEY_GUTTER_WIDTH - 17, y + rowHeight - 6);
+          }
+        }
+
+        // Pass 2: Shorter Black keys drawn ON TOP of white keys on the left side
+        for (let r = extFirstRow; r <= extLastRow; r++) {
+          const midi = displayedMidis[r];
+          const pc = midi % 12;
+          if (!BLACK_KEY_PCS.has(pc)) continue;
+
+          const y = r * rowHeight - scrollTop;
+          const isLive = activeLiveMidis.includes(midi);
+          const isHovered = activeHoverMidi === midi;
+          const role = getNoteRole(midi, section.root, section.scaleId, chord);
+
+          // In Fold-to-Scale mode, fill subtle background behind right half of a black-key row
+          if (foldToScale) {
+            ctx.fillStyle = isHovered ? '#1e3a4a' : '#18181b';
+            ctx.fillRect(0, y, KEY_GUTTER_WIDTH - 1, rowHeight - 1);
+          }
+
+          if (isLive) {
+            ctx.fillStyle = '#f59e0b';
+          } else if (isHovered) {
+            ctx.fillStyle = dragRef.current?.type === 'draw' ? '#b45309' : '#0369a1';
+          } else if (role === 'outside') {
+            ctx.fillStyle = '#09090b';
+          } else {
+            ctx.fillStyle = '#18181b';
+          }
+
+          const bkY = y + 1;
+          const bkH = rowHeight - 2;
+          ctx.beginPath();
+          ctx.roundRect(0, bkY, BLACK_KEY_WIDTH, bkH, [0, 3, 3, 0]);
+          ctx.fill();
+
+          // Subtle 3D border on black key cap
+          ctx.strokeStyle = isHovered ? '#38bdf8' : '#3f3f46';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          // Black key note name
           ctx.fillStyle = isLive
             ? '#09090b'
             : isHovered
               ? '#ffffff'
               : role === 'outside'
                 ? '#52525b'
-                : '#e4e4e7';
+                : '#d4d4d8';
           ctx.font = isHovered
-            ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
-            : '10px ui-monospace, SFMono-Regular, monospace';
-          ctx.fillText(midiToNoteName(midi), 6, y + rowHeight - 6);
+            ? 'bold 9px ui-monospace, SFMono-Regular, monospace'
+            : '9px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText(midiToNoteName(midi), 4, y + rowHeight - 6);
 
-          // Chord-tone role badge (R, 3, 5, 7)
-          const badge =
-            role === 'root'
-              ? 'R'
-              : role === 'third'
-                ? '3'
-                : role === 'fifth'
-                  ? '5'
-                  : role === 'seventh'
-                    ? '7'
-                    : null;
-
+          // Chord-tone role badge inside black key right end
+          const badge = getBadgeForRole(role);
           if (badge) {
             ctx.fillStyle = role === 'root' ? '#f59e0b' : 'rgba(245, 158, 11, 0.35)';
             ctx.beginPath();
-            ctx.roundRect(KEY_GUTTER_WIDTH - 24, y + 3, 18, rowHeight - 6, 3);
+            ctx.roundRect(BLACK_KEY_WIDTH - 17, y + 3, 14, rowHeight - 6, 3);
             ctx.fill();
             ctx.fillStyle = role === 'root' ? '#09090b' : '#fde68a';
             ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
-            ctx.fillText(badge, KEY_GUTTER_WIDTH - 18, y + rowHeight - 6);
+            ctx.fillText(badge, BLACK_KEY_WIDTH - 13, y + rowHeight - 6);
           }
         }
       }
@@ -553,6 +647,7 @@ export const PianoRollCanvas: React.FC = () => {
     barWidthPx,
     totalBeats,
     quantizeGrid,
+    foldToScale,
     activeLiveMidis,
     highlightedLegendTier,
     selectedNoteIds,
@@ -645,9 +740,22 @@ export const PianoRollCanvas: React.FC = () => {
     if (!pos) return;
     markAudioUnlocked();
 
-    // Left gutter click: audition pitch / drum hit
+    // Left gutter click: audition pitch / drum hit (respects overlapping white keys in chromatic mode)
     if (pos.inGutter) {
-      void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, pos.rawMidi, 0.3, 0.85);
+      let clickedMidi = pos.rawMidi;
+      if (
+        !activeStem.isDrum &&
+        !foldToScale &&
+        pos.x > BLACK_KEY_WIDTH &&
+        BLACK_KEY_PCS.has(pos.rawMidi % 12)
+      ) {
+        const localY = ((pos.worldY % rowHeight) + rowHeight) % rowHeight;
+        clickedMidi =
+          localY < rowHeight * 0.5
+            ? Math.min(MAX_MIDI, pos.rawMidi + 1)
+            : Math.max(MIN_MIDI, pos.rawMidi - 1);
+      }
+      void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, clickedMidi, 0.3, 0.85);
       return;
     }
 
