@@ -62,7 +62,8 @@ type DragMode =
       didMutate: boolean;
     }
   | { type: 'erase' }
-  | { type: 'scrub' };
+  | { type: 'scrub' }
+  | { type: 'gutter'; lastMidi: number };
 
 export const PianoRollCanvas: React.FC = () => {
   const project = useDawStore((s) => s.project);
@@ -227,7 +228,7 @@ export const PianoRollCanvas: React.FC = () => {
       const activeHoverMidi =
         dragRef.current?.type === 'draw'
           ? dragRef.current.midi
-          : dragRef.current?.type === 'move'
+          : dragRef.current?.type === 'move' || dragRef.current?.type === 'gutter'
             ? dragRef.current.lastMidi
             : hoverMidiRef.current;
 
@@ -736,27 +737,32 @@ export const PianoRollCanvas: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [renderCanvas, isPlaying]);
 
+  const resolveGutterMidi = (pos: { x: number; worldY: number; rawMidi: number }): number => {
+    if (
+      !activeStem.isDrum &&
+      !foldToScale &&
+      pos.x > BLACK_KEY_WIDTH &&
+      BLACK_KEY_PCS.has(pos.rawMidi % 12)
+    ) {
+      const localY = ((pos.worldY % rowHeight) + rowHeight) % rowHeight;
+      return localY < rowHeight * 0.5
+        ? Math.min(MAX_MIDI, pos.rawMidi + 1)
+        : Math.max(MIN_MIDI, pos.rawMidi - 1);
+    }
+    return pos.rawMidi;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pos = clientToGrid(e.clientX, e.clientY);
     if (!pos) return;
     markAudioUnlocked();
 
-    // Left gutter click: audition pitch / drum hit (respects overlapping white keys in chromatic mode)
+    // Left gutter click/drag: audition pitch / drum hit & support piano glissando
     if (pos.inGutter) {
-      let clickedMidi = pos.rawMidi;
-      if (
-        !activeStem.isDrum &&
-        !foldToScale &&
-        pos.x > BLACK_KEY_WIDTH &&
-        BLACK_KEY_PCS.has(pos.rawMidi % 12)
-      ) {
-        const localY = ((pos.worldY % rowHeight) + rowHeight) % rowHeight;
-        clickedMidi =
-          localY < rowHeight * 0.5
-            ? Math.min(MAX_MIDI, pos.rawMidi + 1)
-            : Math.max(MIN_MIDI, pos.rawMidi - 1);
-      }
+      const clickedMidi = resolveGutterMidi(pos);
       void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, clickedMidi, 0.3, 0.85);
+      dragRef.current = { type: 'gutter', lastMidi: clickedMidi };
+      renderCanvas();
       return;
     }
 
@@ -938,8 +944,9 @@ export const PianoRollCanvas: React.FC = () => {
     if (!pos) return;
 
     let needsRedraw = false;
-    if (pos.rawMidi !== hoverMidiRef.current) {
-      hoverMidiRef.current = pos.rawMidi;
+    const hoveredMidi = pos.inGutter ? resolveGutterMidi(pos) : pos.rawMidi;
+    if (hoveredMidi !== hoverMidiRef.current) {
+      hoverMidiRef.current = hoveredMidi;
       needsRedraw = true;
     }
 
@@ -954,6 +961,16 @@ export const PianoRollCanvas: React.FC = () => {
     const drag = dragRef.current;
     if (!drag) {
       if (needsRedraw && !isPlaying) renderCanvas();
+      return;
+    }
+
+    if (drag.type === 'gutter') {
+      const nextMidi = resolveGutterMidi(pos);
+      if (nextMidi !== drag.lastMidi) {
+        drag.lastMidi = nextMidi;
+        void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, nextMidi, 0.28, 0.85);
+        renderCanvas();
+      }
       return;
     }
 
