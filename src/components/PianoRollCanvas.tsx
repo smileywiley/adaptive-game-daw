@@ -497,15 +497,15 @@ export const PianoRollCanvas: React.FC = () => {
           const by = rowY + 3;
           const bw = 16;
           const bh = rowHeight - 6;
-          ctx.fillStyle = role === 'root' ? '#d97706' : '#312e81';
-          ctx.strokeStyle = role === 'root' ? '#fef3c7' : '#f59e0b';
+          ctx.fillStyle = role === 'root' ? '#f59e0b' : '#fcd34d';
+          ctx.strokeStyle = role === 'root' ? '#78350f' : '#92400e';
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.roundRect(bx, by, bw, bh, 3);
           ctx.fill();
           ctx.stroke();
 
-          ctx.fillStyle = role === 'root' ? '#ffffff' : '#fde68a';
+          ctx.fillStyle = '#09090b';
           ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
           ctx.fillText(badge, bx + 5, rowY + rowHeight - 6);
         };
