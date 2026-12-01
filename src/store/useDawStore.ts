@@ -85,6 +85,7 @@ export interface MidiDeviceInfo {
 }
 
 export type LegendTier = 'chord' | 'scale' | 'outside';
+export type HelpTopic = 'quickstart' | 'theory' | 'adaptive' | 'soundfonts' | 'export' | 'unity';
 
 interface DawState {
   project: DawProject;
@@ -121,6 +122,7 @@ interface DawState {
   flowMapOpen: boolean;
   sequenceModalOpen: boolean;
   simulatorOpen: boolean;
+  helpModalTopic: HelpTopic | null;
   highlightedLegendTier: LegendTier | null;
   scaleLockFlashCount: number;
 
@@ -144,6 +146,7 @@ interface DawState {
   setFlowMapOpen: (open: boolean) => void;
   setSequenceModalOpen: (open: boolean) => void;
   setSimulatorOpen: (open: boolean) => void;
+  openHelpModal: (topic: HelpTopic | null) => void;
   setHighlightedLegendTier: (tier: LegendTier | null) => void;
   triggerScaleLockFlash: () => void;
   setSimulatorEnabled: (enabled: boolean) => void;
@@ -301,6 +304,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   flowMapOpen: false,
   sequenceModalOpen: false,
   simulatorOpen: false,
+  helpModalTopic: null,
   highlightedLegendTier: null,
   scaleLockFlashCount: 0,
   simulatorEnabled: false,
@@ -329,6 +333,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   setFlowMapOpen: (open) => set({ flowMapOpen: open }),
   setSequenceModalOpen: (open) => set({ sequenceModalOpen: open }),
   setSimulatorOpen: (open) => set({ simulatorOpen: open }),
+  openHelpModal: (helpModalTopic) => set({ helpModalTopic }),
   setHighlightedLegendTier: (highlightedLegendTier) => set({ highlightedLegendTier }),
   triggerScaleLockFlash: () => set((s) => ({ scaleLockFlashCount: s.scaleLockFlashCount + 1 })),
 

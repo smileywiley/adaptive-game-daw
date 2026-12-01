@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, GraduationCap, Sparkles } from 'lucide-react';
+import { AlertTriangle, GraduationCap, HelpCircle, Sparkles } from 'lucide-react';
 import { LegendTier, useDawStore } from '../store/useDawStore';
 import { isPitchInScale, STEM_COACHING_TIPS } from '../theory/musicTheory';
 
@@ -11,6 +11,7 @@ export const TheoryCoachBar: React.FC = () => {
   const setHighlightedLegendTier = useDawStore((s) => s.setHighlightedLegendTier);
   const snapOffKeyNotes = useDawStore((s) => s.snapOffKeyNotes);
   const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
+  const openHelpModal = useDawStore((s) => s.openHelpModal);
   const coach = STEM_COACHING_TIPS[activeStemId];
 
   // Live Mix Health checks
@@ -53,10 +54,15 @@ export const TheoryCoachBar: React.FC = () => {
   return (
     <div className="px-3 py-1.5 bg-zinc-950/90 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] select-none">
       <div className="flex items-center gap-2 min-w-0 flex-wrap">
-        <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold shrink-0">
+        <button
+          onClick={() => openHelpModal('theory')}
+          className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold shrink-0 cursor-pointer transition"
+          title="Open Music Theory Guide (Gold vs Teal, scales, chords & guardrails)"
+        >
           <GraduationCap className="w-3.5 h-3.5" />
           Theory Coach
-        </span>
+          <HelpCircle className="w-3 h-3 opacity-75" />
+        </button>
 
         {offKeyCount > 0 ? (
           <div className="flex items-center gap-2">

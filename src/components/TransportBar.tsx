@@ -4,6 +4,7 @@ import {
   Download,
   FileArchive,
   Gamepad2,
+  HelpCircle,
   Music,
   Music2,
   Pause,
@@ -55,6 +56,7 @@ export const TransportBar: React.FC = () => {
   const setExportModalOpen = useDawStore((s) => s.setExportModalOpen);
   const setSequenceModalOpen = useDawStore((s) => s.setSequenceModalOpen);
   const setSimulatorOpen = useDawStore((s) => s.setSimulatorOpen);
+  const openHelpModal = useDawStore((s) => s.openHelpModal);
   const setSelectedMidiDeviceId = useDawStore((s) => s.setSelectedMidiDeviceId);
   const undo = useDawStore((s) => s.undo);
   const exportProjectJson = useDawStore((s) => s.exportProjectJson);
@@ -383,6 +385,15 @@ export const TransportBar: React.FC = () => {
           className="hidden"
           onChange={(e) => void handleImportJson(e)}
         />
+
+        <button
+          onClick={() => openHelpModal('quickstart')}
+          className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 text-xs font-semibold cursor-pointer transition"
+          title="Open TheoryDAW Studio Guide (workflows, music theory, adaptive music, SoundFonts & Unity)"
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+          Guide
+        </button>
       </div>
     </header>
   );

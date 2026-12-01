@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ArrowRight,
   GitBranch,
+  HelpCircle,
   Play,
   Plus,
   Repeat,
@@ -62,6 +63,7 @@ export const FlowMapModal: React.FC = () => {
   const triggerStinger = useDawStore((s) => s.triggerStinger);
   const togglePlay = useDawStore((s) => s.togglePlay);
   const pausePlayback = useDawStore((s) => s.pausePlayback);
+  const openHelpModal = useDawStore((s) => s.openHelpModal);
 
   if (!isOpen) return null;
 
@@ -189,8 +191,15 @@ export const FlowMapModal: React.FC = () => {
               <Zap className="w-3 h-3" /> Stinger
             </button>
             <button
+              onClick={() => openHelpModal('adaptive')}
+              className="p-1.5 ml-1 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-zinc-800 cursor-pointer"
+              title="Open Adaptive Music & Flow Map Guide"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
               onClick={() => setFlowMapOpen(false)}
-              className="p-1.5 ml-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
