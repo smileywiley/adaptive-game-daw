@@ -11,8 +11,21 @@ import { StemId } from '../types/daw';
  * - When Scale-Lock is ON, maps white keys directly to active scale degrees so every key sounds in-key.
  * - Supports velocity-sensitive live audition and real-time quantized recording when armed.
  */
+interface ActiveHardwareNote {
+  stemId: StemId;
+  midi: number;
+  recorded?: {
+    noteId: string;
+    startBeat: number;
+    startTimeMs: number;
+    bpm: number;
+    grid: number;
+    totalBeats: number;
+  };
+}
+
 export function useMidiInput(): void {
-  const activeHardwareNotes = useRef<Map<number, { stemId: StemId; midi: number }>>(new Map());
+  const activeHardwareNotes = useRef<Map<number, ActiveHardwareNote>>(new Map());
 
   useEffect(() => {
     let mounted = true;
@@ -46,26 +59,37 @@ export function useMidiInput(): void {
             ? mapMidiKeyWithScaleLock(rawMidi, section.root, section.scaleId, 3)
             : rawMidi;
 
-        activeHardwareNotes.current.set(rawMidi, { stemId: stem.id, midi: resolvedMidi });
-        void audioEngine.noteOn(stem.id, stem.instrumentId, resolvedMidi, velocity);
-        state.addLiveMidi(resolvedMidi);
-        state.markAudioUnlocked();
-
+        let recorded: ActiveHardwareNote['recorded'];
         if (state.isPlaying && state.isRecording) {
           const totalBeats = section.bars * getBeatsPerBar(state.project.timeSignature);
           const rawBeat = audioEngine.getCurrentBeat();
           const grid = state.quantizeGrid;
           const quantized = Math.round(rawBeat / grid) * grid;
           const startBeat = quantized >= totalBeats ? 0 : quantized;
-          state.addNotes(stem.id, [
+          const createdIds = state.addNotes(stem.id, [
             {
               midi: resolvedMidi,
               startBeat,
-              durationBeats: Math.max(grid, 0.5),
+              durationBeats: stem.isDrum ? Math.max(grid, 0.25) : grid,
               velocity,
             },
           ]);
+          if (!stem.isDrum && createdIds[0]) {
+            recorded = {
+              noteId: createdIds[0],
+              startBeat,
+              startTimeMs: performance.now(),
+              bpm: state.project.bpm,
+              grid,
+              totalBeats,
+            };
+          }
         }
+
+        activeHardwareNotes.current.set(rawMidi, { stemId: stem.id, midi: resolvedMidi, recorded });
+        void audioEngine.noteOn(stem.id, stem.instrumentId, resolvedMidi, velocity);
+        state.addLiveMidi(resolvedMidi);
+        state.markAudioUnlocked();
       });
 
       input.addListener('noteoff', (e: NoteMessageEvent) => {
@@ -76,6 +100,16 @@ export function useMidiInput(): void {
         const state = useDawStore.getState();
         audioEngine.noteOff(entry.stemId, entry.midi);
         state.removeLiveMidi(entry.midi);
+
+        if (entry.recorded) {
+          const { noteId, startBeat, startTimeMs, bpm, grid, totalBeats } = entry.recorded;
+          const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
+          const quantizedDur = Math.round(heldBeats / grid) * grid;
+          const finalDur = Math.max(grid, Math.min(totalBeats - startBeat, quantizedDur));
+          if (finalDur > grid) {
+            state.updateNote(entry.stemId, noteId, { durationBeats: finalDur }, true);
+          }
+        }
       });
     };
 

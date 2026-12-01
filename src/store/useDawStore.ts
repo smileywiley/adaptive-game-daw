@@ -215,7 +215,7 @@ interface DawState {
   toggleStemSolo: (stemId: StemId) => void;
 
   // Notes
-  addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[]) => void;
+  addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[]) => string[];
   updateNote: (stemId: StemId, noteId: string, patch: Partial<MidiNote>, commit?: boolean) => void;
   moveNotesBatch: (
     stemId: StemId,
@@ -784,7 +784,20 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({ isPlaying: false, isRecording: false, sequencePlayIndex: null, countInBeat: null });
   },
 
-  toggleRecord: () => set((s) => ({ isRecording: !s.isRecording })),
+  toggleRecord: () => {
+    const { isRecording, isPlaying, countInBeat } = get();
+    if (!isRecording) {
+      set({ isRecording: true });
+      if (!isPlaying && countInBeat === null) {
+        void get().togglePlay();
+      }
+    } else {
+      if (countInBeat !== null) {
+        audioEngine.cancelCountIn();
+      }
+      set({ isRecording: false, countInBeat: null });
+    }
+  },
   toggleMetronome: () =>
     set((s) => {
       const next = !s.metronomeEnabled;
@@ -1099,13 +1112,14 @@ export const useDawStore = create<DawState>((set, get) => ({
   },
 
   addNotes: (stemId, newNotes) => {
-    if (newNotes.length === 0) return;
+    if (newNotes.length === 0) return [];
     const prev = get().project;
     const totalBeats = get().getActiveSection().bars * getBeatsPerBar(prev.timeSignature);
     const stamped: MidiNote[] = newNotes
       .filter((n) => n.startBeat >= 0 && n.startBeat < totalBeats)
       .map((n) => ({ ...n, id: createNoteId('n') }));
 
+    let createdIds: string[] = [];
     const nextProject = updateActiveSection(prev, (sec) => {
       const existing = sec.stems[stemId].notes;
       // Avoid exact duplicate note at same pitch & startBeat
@@ -1115,6 +1129,7 @@ export const useDawStore = create<DawState>((set, get) => ({
             (ex) => ex.midi === sn.midi && Math.abs(ex.startBeat - sn.startBeat) < 0.05,
           ),
       );
+      createdIds = filtered.map((n) => n.id);
       return {
         ...sec,
         stems: {
@@ -1129,6 +1144,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
     syncAudio(nextProject);
+    return createdIds;
   },
 
   updateNote: (stemId, noteId, patch, commit = true) => {
