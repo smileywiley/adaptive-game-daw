@@ -16,8 +16,23 @@ export const SCALE_LOCK_KEYS = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';'
 const LOWER_ROW_KEYS = ['z', 'x', 'c', 'v', 'b', 'n', 'm'] as const;
 const UPPER_ROW_KEYS = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i'] as const;
 
+interface RecordedKeyMeta {
+  noteIds: string[];
+  startBeat: number;
+  startTimeMs: number;
+  bpm: number;
+  grid: number;
+  totalBeats: number;
+}
+
+interface HeldKeyEntry {
+  stemId: StemId;
+  midis: number[];
+  recorded?: RecordedKeyMeta;
+}
+
 export function useQwertyInput(): void {
-  const heldKeyToNotes = useRef<Map<string, { stemId: StemId; midis: number[] }>>(new Map());
+  const heldKeyToNotes = useRef<Map<string, HeldKeyEntry>>(new Map());
 
   useEffect(() => {
     const isTypingInInput = (target: EventTarget | null): boolean => {
@@ -26,18 +41,22 @@ export function useQwertyInput(): void {
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
 
-    const recordNotesIfArmed = (midis: number[], velocity = 0.82) => {
+    const recordNotesIfArmed = (
+      midis: number[],
+      velocity = 0.82,
+      isDrum = false,
+    ): RecordedKeyMeta | undefined => {
       const state = useDawStore.getState();
-      if (!state.isPlaying || !state.isRecording) return;
+      if (!state.isPlaying || !state.isRecording) return undefined;
       const section = state.getActiveSection();
       const totalBeats = section.bars * getBeatsPerBar(state.project.timeSignature);
       const rawBeat = audioEngine.getCurrentBeat();
       const grid = state.quantizeGrid;
       const quantized = Math.round(rawBeat / grid) * grid;
       const startBeat = quantized >= totalBeats ? 0 : quantized;
-      const durationBeats = Math.max(grid, 0.5);
+      const durationBeats = isDrum ? Math.max(grid, 0.25) : grid;
 
-      state.addNotes(
+      const noteIds = state.addNotes(
         state.activeStemId,
         midis.map((midi) => ({
           midi,
@@ -46,6 +65,28 @@ export function useQwertyInput(): void {
           velocity,
         })),
       );
+      if (isDrum || noteIds.length === 0) return undefined;
+      return {
+        noteIds,
+        startBeat,
+        startTimeMs: performance.now(),
+        bpm: state.project.bpm,
+        grid,
+        totalBeats,
+      };
+    };
+
+    const finalizeRecordedSustain = (entry: HeldKeyEntry) => {
+      if (!entry.recorded) return;
+      const { noteIds, startBeat, startTimeMs, bpm, grid, totalBeats } = entry.recorded;
+      const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
+      const quantizedDur = Math.round(heldBeats / grid) * grid;
+      const finalDur = Math.max(grid, Math.min(totalBeats - startBeat, quantizedDur));
+      if (finalDur <= grid) return;
+      const state = useDawStore.getState();
+      for (let i = 0; i < noteIds.length; i++) {
+        state.updateNote(entry.stemId, noteIds[i], { durationBeats: finalDur }, i === noteIds.length - 1);
+      }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -80,13 +121,13 @@ export function useQwertyInput(): void {
         const chord = chords[idx % chords.length];
         if (!chord) return;
         const midis = getChordMidiVoicing(chord, Math.max(3, state.qwertyOctave - 1));
-        heldKeyToNotes.current.set(key, { stemId: stem.id, midis });
+        const recorded = recordNotesIfArmed(midis, 0.72, false);
+        heldKeyToNotes.current.set(key, { stemId: stem.id, midis, recorded });
         for (const m of midis) {
           void audioEngine.noteOn(stem.id, stem.instrumentId, m, 0.72);
           state.addLiveMidi(m);
         }
         state.markAudioUnlocked();
-        recordNotesIfArmed(midis, 0.72);
         return;
       }
 
@@ -100,7 +141,7 @@ export function useQwertyInput(): void {
           void audioEngine.noteOn(stem.id, stem.instrumentId, lane.midi, 0.9);
           state.addLiveMidi(lane.midi);
           state.markAudioUnlocked();
-          recordNotesIfArmed([lane.midi], 0.9);
+          recordNotesIfArmed([lane.midi], 0.9, true);
         }
         return;
       }
@@ -138,11 +179,11 @@ export function useQwertyInput(): void {
       }
 
       if (resolvedMidi !== null) {
-        heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [resolvedMidi] });
+        const recorded = recordNotesIfArmed([resolvedMidi], 0.85, false);
+        heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [resolvedMidi], recorded });
         void audioEngine.noteOn(stem.id, stem.instrumentId, resolvedMidi, 0.85);
         state.addLiveMidi(resolvedMidi);
         state.markAudioUnlocked();
-        recordNotesIfArmed([resolvedMidi], 0.85);
       }
     };
 
@@ -156,6 +197,7 @@ export function useQwertyInput(): void {
         audioEngine.noteOff(entry.stemId, m);
         state.removeLiveMidi(m);
       }
+      finalizeRecordedSustain(entry);
     };
 
     const handleBlur = () => {
@@ -165,6 +207,7 @@ export function useQwertyInput(): void {
           audioEngine.noteOff(entry.stemId, m);
           state.removeLiveMidi(m);
         }
+        finalizeRecordedSustain(entry);
       }
       heldKeyToNotes.current.clear();
     };
