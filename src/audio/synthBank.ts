@@ -1,5 +1,5 @@
 import * as Tone from 'tone';
-import { InstrumentPresetId } from '../types/daw';
+import { InstrumentPresetId, StemToneSettings } from '../types/daw';
 import { createCustomSamplerVoice, getCustomInstrumentById } from './customInstruments';
 
 export interface InstrumentPresetMeta {
@@ -121,12 +121,18 @@ export interface SynthVoiceWrapper {
   triggerAttackRelease: (midi: number, durationSec: number, time?: number, velocity?: number) => void;
   triggerAttack: (midi: number, time?: number, velocity?: number) => void;
   triggerRelease: (midi: number, time?: number) => void;
+  setTone?: (tone?: StemToneSettings) => void;
   releaseAll: () => void;
   dispose: () => void;
 }
 
 function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.ToneAudioNode): SynthVoiceWrapper {
   const output = new Tone.Volume(0).connect(destination);
+  const hallReverb = new Tone.Freeverb({
+    roomSize: 0.78,
+    dampening: 2600,
+    wet: 0,
+  }).connect(output);
   const isIndustrial = presetId === 'industrial_drum_kit';
 
   const kick = new Tone.MembraneSynth({
@@ -134,21 +140,21 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
     octaves: isIndustrial ? 7 : 5,
     oscillator: { type: isIndustrial ? 'sine' : 'triangle' },
     envelope: { attack: 0.002, decay: isIndustrial ? 0.28 : 0.16, sustain: 0.01, release: 0.2 },
-  }).connect(output);
+  }).connect(hallReverb);
 
-  const snareFilter = new Tone.Filter(isIndustrial ? 1800 : 2800, 'bandpass').connect(output);
+  const snareFilter = new Tone.Filter(isIndustrial ? 1800 : 2800, 'bandpass').connect(hallReverb);
   const snare = new Tone.NoiseSynth({
     noise: { type: isIndustrial ? 'pink' : 'white' },
     envelope: { attack: 0.002, decay: isIndustrial ? 0.2 : 0.11, sustain: 0, release: 0.08 },
   }).connect(snareFilter);
 
-  const clapFilter = new Tone.Filter(2400, 'highpass').connect(output);
+  const clapFilter = new Tone.Filter(2400, 'highpass').connect(hallReverb);
   const clap = new Tone.NoiseSynth({
     noise: { type: 'white' },
     envelope: { attack: 0.005, decay: 0.09, sustain: 0, release: 0.05 },
   }).connect(clapFilter);
 
-  const hatFilter = new Tone.Filter(7500, 'highpass').connect(output);
+  const hatFilter = new Tone.Filter(7500, 'highpass').connect(hallReverb);
   const closedHat = new Tone.NoiseSynth({
     noise: { type: 'white' },
     envelope: { attack: 0.001, decay: 0.045, sustain: 0, release: 0.02 },
@@ -165,10 +171,10 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
     modulationIndex: 28,
     resonance: 3200,
     octaves: 1.2,
-  }).connect(output);
+  }).connect(hallReverb);
   perc.volume.value = -10;
 
-  const crashFilter = new Tone.Filter(5200, 'highpass').connect(output);
+  const crashFilter = new Tone.Filter(5200, 'highpass').connect(hallReverb);
   const crash = new Tone.NoiseSynth({
     noise: { type: 'white' },
     envelope: { attack: 0.005, decay: 0.65, sustain: 0, release: 0.3 },
@@ -202,6 +208,9 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
     triggerAttackRelease: (midi, _dur, time, velocity) => triggerHit(midi, time, velocity),
     triggerAttack: (midi, time, velocity) => triggerHit(midi, time, velocity),
     triggerRelease: () => {},
+    setTone: (tone?: StemToneSettings) => {
+      hallReverb.wet.value = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+    },
     releaseAll: () => {},
     dispose: () => {
       kick.dispose();
@@ -215,6 +224,7 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
       perc.dispose();
       crash.dispose();
       crashFilter.dispose();
+      hallReverb.dispose();
       output.dispose();
     },
   };
@@ -236,17 +246,26 @@ export function createInstrumentVoice(
   }
 
   const output = new Tone.Volume(0).connect(destination);
-  const disposables: Tone.ToneAudioNode[] = [output];
+  const hallReverb = new Tone.Freeverb({
+    roomSize: 0.84,
+    dampening: 2400,
+    wet: 0,
+  }).connect(output);
+  const disposables: Tone.ToneAudioNode[] = [output, hallReverb];
   let synth: Tone.PolySynth;
+  let defaultAttack = 0.01;
+  let defaultRelease = 0.25;
 
   switch (presetId) {
     case 'carpenter_pulse_bass': {
-      const filter = new Tone.Filter(950, 'lowpass').connect(output);
+      defaultAttack = 0.005;
+      defaultRelease = 0.12;
+      const filter = new Tone.Filter(950, 'lowpass').connect(hallReverb);
       disposables.push(filter);
       synth = new Tone.PolySynth(Tone.MonoSynth, {
         oscillator: { type: 'sawtooth' },
         filter: { Q: 3, type: 'lowpass', rolloff: -24 },
-        envelope: { attack: 0.005, decay: 0.16, sustain: 0.35, release: 0.12 },
+        envelope: { attack: defaultAttack, decay: 0.16, sustain: 0.35, release: defaultRelease },
         filterEnvelope: {
           attack: 0.005,
           decay: 0.14,
@@ -260,24 +279,28 @@ export function createInstrumentVoice(
     }
 
     case 'cyberpunk_reese_bass': {
-      const dist = new Tone.Distortion(0.42).connect(output);
+      defaultAttack = 0.01;
+      defaultRelease = 0.18;
+      const dist = new Tone.Distortion(0.42).connect(hallReverb);
       const filter = new Tone.Filter(720, 'lowpass').connect(dist);
       disposables.push(dist, filter);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'fatsawtooth', count: 3, spread: 24 },
-        envelope: { attack: 0.01, decay: 0.25, sustain: 0.7, release: 0.18 },
+        envelope: { attack: defaultAttack, decay: 0.25, sustain: 0.7, release: defaultRelease },
       }).connect(filter);
       break;
     }
 
     case 'dystopian_brass_lead': {
-      const chorus = new Tone.Chorus(2.5, 2.2, 0.35).connect(output).start();
+      defaultAttack = 0.06;
+      defaultRelease = 0.35;
+      const chorus = new Tone.Chorus(2.5, 2.2, 0.35).connect(hallReverb).start();
       const filter = new Tone.Filter(2400, 'lowpass').connect(chorus);
       disposables.push(chorus, filter);
       synth = new Tone.PolySynth(Tone.MonoSynth, {
         oscillator: { type: 'fatsawtooth', count: 2, spread: 16 },
         filter: { Q: 2, type: 'lowpass', rolloff: -12 },
-        envelope: { attack: 0.06, decay: 0.3, sustain: 0.65, release: 0.35 },
+        envelope: { attack: defaultAttack, decay: 0.3, sustain: 0.65, release: defaultRelease },
         filterEnvelope: {
           attack: 0.12,
           decay: 0.35,
@@ -291,100 +314,118 @@ export function createInstrumentVoice(
     }
 
     case 'neon_arp_pluck': {
-      const delay = new Tone.PingPongDelay('8n.', 0.28).connect(output);
+      defaultAttack = 0.004;
+      defaultRelease = 0.28;
+      const delay = new Tone.PingPongDelay('8n.', 0.28).connect(hallReverb);
       delay.wet.value = 0.26;
       const filter = new Tone.Filter(3400, 'lowpass').connect(delay);
       disposables.push(delay, filter);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'triangle8' },
-        envelope: { attack: 0.004, decay: 0.22, sustain: 0.12, release: 0.28 },
+        envelope: { attack: defaultAttack, decay: 0.22, sustain: 0.12, release: defaultRelease },
       }).connect(filter);
       break;
     }
 
     case 'dark_analog_pad': {
-      const reverb = new Tone.Reverb({ decay: 3.4, wet: 0.45 }).connect(output);
+      defaultAttack = 0.45;
+      defaultRelease = 1.1;
+      const reverb = new Tone.Reverb({ decay: 3.4, wet: 0.45 }).connect(hallReverb);
       const filter = new Tone.Filter(1450, 'lowpass').connect(reverb);
       disposables.push(reverb, filter);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'fatsawtooth', count: 3, spread: 28 },
-        envelope: { attack: 0.45, decay: 0.5, sustain: 0.72, release: 1.1 },
+        envelope: { attack: defaultAttack, decay: 0.5, sustain: 0.72, release: defaultRelease },
       }).connect(filter);
       break;
     }
 
     case 'retro_chiptune_lead': {
+      defaultAttack = 0.005;
+      defaultRelease = 0.08;
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'square' },
-        envelope: { attack: 0.005, decay: 0.15, sustain: 0.5, release: 0.08 },
-      }).connect(output);
+        envelope: { attack: defaultAttack, decay: 0.15, sustain: 0.5, release: defaultRelease },
+      }).connect(hallReverb);
       break;
     }
 
     case 'retro_fm_bass': {
+      defaultAttack = 0.004;
+      defaultRelease = 0.1;
       synth = new Tone.PolySynth(Tone.FMSynth, {
         harmonicity: 2,
         modulationIndex: 4.5,
         oscillator: { type: 'sine' },
-        envelope: { attack: 0.004, decay: 0.2, sustain: 0.45, release: 0.1 },
-      }).connect(output);
+        envelope: { attack: defaultAttack, decay: 0.2, sustain: 0.45, release: defaultRelease },
+      }).connect(hallReverb);
       break;
     }
 
     case 'retro_rpg_strings': {
-      const filter = new Tone.Filter(2600, 'lowpass').connect(output);
+      defaultAttack = 0.25;
+      defaultRelease = 0.6;
+      const filter = new Tone.Filter(2600, 'lowpass').connect(hallReverb);
       disposables.push(filter);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'sawtooth' },
-        envelope: { attack: 0.25, decay: 0.3, sustain: 0.65, release: 0.6 },
+        envelope: { attack: defaultAttack, decay: 0.3, sustain: 0.65, release: defaultRelease },
       }).connect(filter);
       break;
     }
 
     case 'acoustic_guitar': {
-      const bodyFilter = new Tone.Filter(2100, 'lowpass').connect(output);
+      defaultAttack = 0.004;
+      defaultRelease = 0.45;
+      const bodyFilter = new Tone.Filter(2100, 'lowpass').connect(hallReverb);
       disposables.push(bodyFilter);
       synth = new Tone.PolySynth(Tone.FMSynth, {
         harmonicity: 1,
         modulationIndex: 2.2,
         oscillator: { type: 'triangle' },
-        envelope: { attack: 0.004, decay: 0.55, sustain: 0.08, release: 0.45 },
+        envelope: { attack: defaultAttack, decay: 0.55, sustain: 0.08, release: defaultRelease },
         modulationEnvelope: { attack: 0.002, decay: 0.18, sustain: 0, release: 0.1 },
       }).connect(bodyFilter);
       break;
     }
 
     case 'banjo_pluck': {
-      const twang = new Tone.Filter({ frequency: 1950, type: 'peaking', Q: 3.5, gain: 7 }).connect(output);
+      defaultAttack = 0.002;
+      defaultRelease = 0.16;
+      const twang = new Tone.Filter({ frequency: 1950, type: 'peaking', Q: 3.5, gain: 7 }).connect(hallReverb);
       disposables.push(twang);
       synth = new Tone.PolySynth(Tone.FMSynth, {
         harmonicity: 3.0,
         modulationIndex: 6.5,
         oscillator: { type: 'sawtooth' },
-        envelope: { attack: 0.002, decay: 0.24, sustain: 0.02, release: 0.16 },
+        envelope: { attack: defaultAttack, decay: 0.24, sustain: 0.02, release: defaultRelease },
         modulationEnvelope: { attack: 0.001, decay: 0.09, sustain: 0, release: 0.05 },
       }).connect(twang);
       break;
     }
 
     case 'ukulele_pluck': {
-      const bright = new Tone.Filter(3600, 'lowpass').connect(output);
+      defaultAttack = 0.003;
+      defaultRelease = 0.22;
+      const bright = new Tone.Filter(3600, 'lowpass').connect(hallReverb);
       disposables.push(bright);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'triangle4' },
-        envelope: { attack: 0.003, decay: 0.28, sustain: 0.04, release: 0.22 },
+        envelope: { attack: defaultAttack, decay: 0.28, sustain: 0.04, release: defaultRelease },
       }).connect(bright);
       break;
     }
 
     case 'retro_harp_pluck':
     default: {
-      const delay = new Tone.PingPongDelay('8n', 0.2).connect(output);
+      defaultAttack = 0.004;
+      defaultRelease = 0.3;
+      const delay = new Tone.PingPongDelay('8n', 0.2).connect(hallReverb);
       delay.wet.value = 0.22;
       disposables.push(delay);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'triangle' },
-        envelope: { attack: 0.004, decay: 0.32, sustain: 0.08, release: 0.3 },
+        envelope: { attack: defaultAttack, decay: 0.32, sustain: 0.08, release: defaultRelease },
       }).connect(delay);
       break;
     }
@@ -408,6 +449,16 @@ export function createInstrumentVoice(
     triggerRelease: (midi, time) => {
       const freq = Tone.Frequency(midi, 'midi').toFrequency();
       synth.triggerRelease(freq, time);
+    },
+    setTone: (tone?: StemToneSettings) => {
+      const attack = tone?.attackSec ?? defaultAttack;
+      const release = tone?.releaseSec ?? defaultRelease;
+      try {
+        synth.set({ envelope: { attack, release } });
+      } catch {
+        // ignore if synth voice options reject partial update
+      }
+      hallReverb.wet.value = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
     },
     releaseAll: () => synth.releaseAll(),
     dispose: () => {

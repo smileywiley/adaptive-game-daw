@@ -276,6 +276,7 @@ class DawAudioEngine {
     for (const stemId of STEM_ORDER) {
       const stem = section.stems[stemId];
       const voice = this.getOrCreateVoice(stemId, stem.instrumentId);
+      voice.setTone?.(stem.tone);
       const audible = anySolo ? stem.solo : !stem.muted;
 
       let intensityGain = 1;
@@ -511,6 +512,7 @@ class DawAudioEngine {
       if (!audible) continue;
 
       const voice = this.getOrCreateStingerVoice(stemId, stem.instrumentId);
+      voice.setTone?.(stem.tone);
       voice.output.mute = false;
       voice.output.volume.value = stem.volumeDb;
       for (const note of stem.notes) {

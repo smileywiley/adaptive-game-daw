@@ -69,6 +69,15 @@ export interface MidiNote {
   velocity: number; // 0..1
 }
 
+export interface StemToneSettings {
+  /** Optional fade-in (attack) override in seconds (undefined = instrument default). */
+  attackSec?: number;
+  /** Optional fade-out tail (release) override in seconds (undefined = instrument default). */
+  releaseSec?: number;
+  /** Optional concert-hall reverb wet mix (0..0.85, default 0). */
+  reverbWet?: number;
+}
+
 export interface StemTrack {
   id: StemId;
   name: string;
@@ -82,6 +91,8 @@ export interface StemTrack {
   intensityMin: number;
   intensityMax: number;
   isDrum: boolean;
+  /** Optional per-stem smoothness / tone shaping (Attack, Release, Reverb). */
+  tone?: StemToneSettings;
   notes: MidiNote[];
 }
 

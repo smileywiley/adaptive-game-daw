@@ -15,6 +15,7 @@ import {
   SongSection,
   STEM_ORDER,
   StemId,
+  StemToneSettings,
   TimeSignature,
   TransitionQuantization,
 } from '../types/daw';
@@ -215,6 +216,11 @@ interface DawState {
     applyToAllStates?: boolean,
   ) => void;
   setStemVolume: (stemId: StemId, volumeDb: number) => void;
+  setStemTone: (
+    stemId: StemId,
+    tone: StemToneSettings | undefined,
+    applyToAllStates?: boolean,
+  ) => void;
   setStemIntensityRange: (stemId: StemId, intensityMin: number, intensityMax?: number) => void;
   toggleStemMute: (stemId: StemId) => void;
   toggleStemSolo: (stemId: StemId) => void;
@@ -1051,6 +1057,38 @@ export const useDawStore = create<DawState>((set, get) => ({
         [stemId]: { ...sec.stems[stemId], volumeDb },
       },
     }));
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+    syncMixer(nextProject);
+  },
+
+  setStemTone: (stemId, tone, applyToAllStates = false) => {
+    const prev = get().project;
+    const cleanedTone =
+      tone &&
+      (tone.attackSec !== undefined ||
+        tone.releaseSec !== undefined ||
+        (tone.reverbWet !== undefined && tone.reverbWet > 0))
+        ? { ...tone }
+        : undefined;
+    const nextProject: DawProject = applyToAllStates
+      ? {
+          ...prev,
+          sections: prev.sections.map((sec) => ({
+            ...sec,
+            stems: {
+              ...sec.stems,
+              [stemId]: { ...sec.stems[stemId], tone: cleanedTone },
+            },
+          })),
+        }
+      : updateActiveSection(prev, (sec) => ({
+          ...sec,
+          stems: {
+            ...sec.stems,
+            [stemId]: { ...sec.stems[stemId], tone: cleanedTone },
+          },
+        }));
     saveProjectToStorage(nextProject);
     set({ project: nextProject });
     syncMixer(nextProject);
