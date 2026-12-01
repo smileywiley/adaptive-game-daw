@@ -14,8 +14,8 @@ import {
 import { DRUM_LANES, MidiNote, STEM_ORDER } from '../types/daw';
 import { ChordTrack } from './ChordTrack';
 
-const KEY_GUTTER_WIDTH = 104;
-const BLACK_KEY_WIDTH = 54;
+const KEY_GUTTER_WIDTH = 108;
+const BLACK_KEY_WIDTH = 70;
 const BLACK_KEY_PCS = new Set([1, 3, 6, 8, 10]);
 const BEAT_WIDTH_PX = 64;
 const MELODIC_ROW_HEIGHT = 20;
@@ -490,6 +490,26 @@ export const PianoRollCanvas: React.FC = () => {
                   ? '7'
                   : null;
 
+        const NOTE_LABEL_X = 24;
+        const drawRoleBadge = (badge: string | null, role: string, rowY: number) => {
+          if (!badge) return;
+          const bx = 3;
+          const by = rowY + 3;
+          const bw = 16;
+          const bh = rowHeight - 6;
+          ctx.fillStyle = role === 'root' ? '#d97706' : '#312e81';
+          ctx.strokeStyle = role === 'root' ? '#fef3c7' : '#f59e0b';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 3);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = role === 'root' ? '#ffffff' : '#fde68a';
+          ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText(badge, bx + 5, rowY + rowHeight - 6);
+        };
+
         // Pass 1: White keys (wider, overlapping into adjacent black-key halves like a real piano)
         for (let r = extFirstRow; r <= extLastRow; r++) {
           const midi = displayedMidis[r];
@@ -532,8 +552,10 @@ export const PianoRollCanvas: React.FC = () => {
             ctx.fillRect(KEY_GUTTER_WIDTH - 4, keyTop, 3, keyHeight - 1);
           }
 
-          // White key note name (placed on right side clear of black keys)
-          const labelX = BLACK_KEY_WIDTH + 4;
+          // Chord-tone role badge (R, 3, 5, 7) on far left
+          drawRoleBadge(getBadgeForRole(role), role, y);
+
+          // White key note name (aligned vertically with black keys)
           ctx.fillStyle = isLive
             ? '#09090b'
             : isHovered
@@ -544,19 +566,7 @@ export const PianoRollCanvas: React.FC = () => {
           ctx.font = isHovered || pc === 0
             ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
             : '10px ui-monospace, SFMono-Regular, monospace';
-          ctx.fillText(midiToNoteName(midi), labelX, y + rowHeight - 6);
-
-          // Chord-tone role badge (R, 3, 5, 7)
-          const badge = getBadgeForRole(role);
-          if (badge) {
-            ctx.fillStyle = role === 'root' ? '#d97706' : 'rgba(217, 119, 6, 0.25)';
-            ctx.beginPath();
-            ctx.roundRect(KEY_GUTTER_WIDTH - 22, y + 3, 16, rowHeight - 6, 3);
-            ctx.fill();
-            ctx.fillStyle = role === 'root' ? '#ffffff' : '#92400e';
-            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
-            ctx.fillText(badge, KEY_GUTTER_WIDTH - 17, y + rowHeight - 6);
-          }
+          ctx.fillText(midiToNoteName(midi), NOTE_LABEL_X, y + rowHeight - 6);
         }
 
         // Pass 2: Shorter Black keys drawn ON TOP of white keys on the left side
@@ -597,30 +607,21 @@ export const PianoRollCanvas: React.FC = () => {
           ctx.lineWidth = 1;
           ctx.stroke();
 
-          // Black key note name
+          // Chord-tone role badge (R, 3, 5, 7) on far left
+          drawRoleBadge(getBadgeForRole(role), role, y);
+
+          // Black key note name (aligned vertically with white keys)
           ctx.fillStyle = isLive
             ? '#09090b'
             : isHovered
               ? '#ffffff'
               : role === 'outside'
-                ? '#52525b'
-                : '#d4d4d8';
+                ? '#71717a'
+                : '#e4e4e7';
           ctx.font = isHovered
-            ? 'bold 9px ui-monospace, SFMono-Regular, monospace'
-            : '9px ui-monospace, SFMono-Regular, monospace';
-          ctx.fillText(midiToNoteName(midi), 4, y + rowHeight - 6);
-
-          // Chord-tone role badge inside black key right end
-          const badge = getBadgeForRole(role);
-          if (badge) {
-            ctx.fillStyle = role === 'root' ? '#f59e0b' : 'rgba(245, 158, 11, 0.35)';
-            ctx.beginPath();
-            ctx.roundRect(BLACK_KEY_WIDTH - 17, y + 3, 14, rowHeight - 6, 3);
-            ctx.fill();
-            ctx.fillStyle = role === 'root' ? '#09090b' : '#fde68a';
-            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
-            ctx.fillText(badge, BLACK_KEY_WIDTH - 13, y + rowHeight - 6);
-          }
+            ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
+            : '10px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText(midiToNoteName(midi), NOTE_LABEL_X, y + rowHeight - 6);
         }
       }
 
