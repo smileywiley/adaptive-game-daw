@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  HelpCircle,
   ListOrdered,
   Play,
   Plus,
@@ -32,6 +33,7 @@ export const SequenceModal: React.FC = () => {
   const setLoopSequence = useDawStore((s) => s.setLoopSequence);
   const startSequencePlayback = useDawStore((s) => s.startSequencePlayback);
   const stopPlayback = useDawStore((s) => s.stopPlayback);
+  const openHelpModal = useDawStore((s) => s.openHelpModal);
 
   if (!isOpen) return null;
 
@@ -127,6 +129,14 @@ export const SequenceModal: React.FC = () => {
                 <Trash2 className="w-4 h-4" />
               </button>
             )}
+
+            <button
+              onClick={() => openHelpModal('adaptive')}
+              className="p-1.5 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-zinc-800 cursor-pointer"
+              title="Open Adaptive Music & Sequence Guide"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
 
             <button
               onClick={() => setSequenceModalOpen(false)}

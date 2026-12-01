@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, FileArchive, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Download, FileArchive, HelpCircle, Loader2, X } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import {
   exportAdaptiveMusicZip,
@@ -11,6 +11,7 @@ export const ExportModal: React.FC = () => {
   const isOpen = useDawStore((s) => s.exportModalOpen);
   const project = useDawStore((s) => s.project);
   const setExportModalOpen = useDawStore((s) => s.setExportModalOpen);
+  const openHelpModal = useDawStore((s) => s.openHelpModal);
 
   const [includeWavStems, setIncludeWavStems] = useState(true);
   const [includeMidi, setIncludeMidi] = useState(true);
@@ -77,13 +78,22 @@ export const ExportModal: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => !exporting && setExportModalOpen(false)}
-            disabled={exporting}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openHelpModal('unity')}
+              className="p-1.5 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-zinc-800 cursor-pointer"
+              title="Open Export & Unity Integration Guide"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => !exporting && setExportModalOpen(false)}
+              disabled={exporting}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer disabled:opacity-40"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-4">

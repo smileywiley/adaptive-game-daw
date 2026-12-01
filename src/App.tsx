@@ -12,6 +12,7 @@ import { InstrumentImportModal } from './components/InstrumentImportModal';
 import { ExportModal } from './components/ExportModal';
 import { FlowMapModal } from './components/FlowMapModal';
 import { SequenceModal } from './components/SequenceModal';
+import { HelpModal } from './components/HelpModal';
 import { useQwertyInput } from './hooks/useQwertyInput';
 import { useMidiInput } from './hooks/useMidiInput';
 
@@ -43,6 +44,7 @@ export const App: React.FC = () => {
       <ExportModal />
       <FlowMapModal />
       <SequenceModal />
+      <HelpModal />
     </div>
   );
 };

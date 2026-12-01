@@ -691,7 +691,8 @@ export const PianoRollCanvas: React.FC = () => {
         state.instrumentModalOpen ||
         state.exportModalOpen ||
         state.flowMapOpen ||
-        state.sequenceModalOpen
+        state.sequenceModalOpen ||
+        state.helpModalTopic !== null
       ) {
         return;
       }

@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   FolderUp,
+  HelpCircle,
   Loader2,
   Music2,
   Play,
@@ -60,6 +61,7 @@ export const InstrumentImportModal: React.FC = () => {
   const activeStem = section.stems[activeStemId];
   const setInstrumentModalOpen = useDawStore((s) => s.setInstrumentModalOpen);
   const setStemInstrument = useDawStore((s) => s.setStemInstrument);
+  const openHelpModal = useDawStore((s) => s.openHelpModal);
 
   const [customList, setCustomList] = useState<CustomInstrumentEntry[]>(() => getCustomInstruments());
   const [sf2Banks, setSf2Banks] = useState<LoadedSf2Bank[]>(() => getLoadedSf2Banks());
@@ -216,12 +218,21 @@ export const InstrumentImportModal: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => setInstrumentModalOpen(false)}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => openHelpModal('soundfonts')}
+              className="p-1.5 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-zinc-800 cursor-pointer"
+              title="Open Popular Free SoundFonts by Genre & Import Guide"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setInstrumentModalOpen(false)}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
