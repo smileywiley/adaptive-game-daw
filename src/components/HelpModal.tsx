@@ -4,6 +4,7 @@ import {
   Boxes,
   Compass,
   Download,
+  ExternalLink,
   GitBranch,
   GraduationCap,
   Music2,
@@ -62,7 +63,27 @@ interface SoundFontPick {
   format: string;
   bestFor: string;
   notes: string;
+  url?: string;
+  linkLabel?: string;
 }
+
+const SOUNDFONT_DIRECTORIES: Array<{ label: string; desc: string; url: string }> = [
+  {
+    label: 'Musical Artifacts (.sf2)',
+    desc: 'Largest free community archive of SoundFonts',
+    url: 'https://musical-artifacts.com/artifacts?formats=sf2&tags=soundfont',
+  },
+  {
+    label: 'SFZ Instruments Directory',
+    desc: 'Open-source acoustic, piano, guitar & drum SFZs',
+    url: 'https://sfzinstruments.github.io/',
+  },
+  {
+    label: 'GeneralUser GS Official',
+    desc: 'Clean, compact General MIDI starter pack',
+    url: 'https://www.schristiancollins.com/soundfonts/',
+  },
+];
 
 const SOUNDFONT_GENRES: Array<{ genre: string; badge: string; picks: SoundFontPick[] }> = [
   {
@@ -74,24 +95,32 @@ const SOUNDFONT_GENRES: Array<{ genre: string; badge: string; picks: SoundFontPi
         format: '.sf2',
         bestFor: 'JRPG towns, overworlds & nostalgic boss themes',
         notes: 'Classic 16-bit strings, flute, slap bass, and orchestral hits.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=snes',
+        linkLabel: 'Browse SNES SF2s',
       },
       {
         name: 'EarthBound / Mother 3 / GBA SoundFonts',
         format: '.sf2',
         bestFor: 'Quirky indie RPGs & upbeat platformers',
         notes: 'Punchy lo-fi drums, warm organs, and expressive leads.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=gba',
+        linkLabel: 'Browse GBA SF2s',
       },
       {
         name: 'Nintendo 64 / Ocarina of Time SF2',
         format: '.sf2',
         bestFor: '3D adventure, mystery & fantasy dungeons',
         notes: 'Iconic ocarina, harp, choir pads, and timpani.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=n64',
+        linkLabel: 'Browse N64 SF2s',
       },
       {
         name: 'Mega Drive / Genesis FM SF2',
         format: '.sf2',
         bestFor: 'Fast action, cyberpunk & arcade shooters',
         notes: 'Metallic FM synth bass, crisp brass stabs, and gritty snares.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=genesis',
+        linkLabel: 'Browse Genesis SF2s',
       },
     ],
   },
@@ -104,24 +133,32 @@ const SOUNDFONT_GENRES: Array<{ genre: string; badge: string; picks: SoundFontPi
         format: '.sf2',
         bestFor: 'All-around game prototyping (128+ instruments)',
         notes: 'Great starter pack — pianos, strings, brass, guitars, and drum kits in one file.',
+        url: 'https://musical-artifacts.com/artifacts/738',
+        linkLabel: 'Musical Artifacts',
       },
       {
         name: 'GeneralUser GS',
         format: '.sf2',
         bestFor: 'Balanced General MIDI at a smaller file size',
         notes: 'Very clean, well-leveled orchestral and acoustic patches (~30 MB).',
+        url: 'https://www.schristiancollins.com/soundfonts/',
+        linkLabel: 'Official Site',
       },
       {
         name: 'SGM v2.01 (Shan’s GM)',
         format: '.sf2',
         bestFor: 'Lush JRPG & dramatic fantasy soundtracks',
         notes: 'Richer, fuller strings, choirs, and cinematic percussion.',
+        url: 'https://musical-artifacts.com/artifacts/3506',
+        linkLabel: 'Musical Artifacts',
       },
       {
-        name: 'VSCO2 Community Edition / Sonatina Symphonic',
+        name: 'VSCO 2 Community Edition',
         format: '.sfz (.zip)',
         bestFor: 'Realistic orchestral stems (strings, brass, winds)',
         notes: 'Zip an .sfz + its samples folder together and drop it into Instruments.',
+        url: 'https://versilian-studios.com/vsco-community/',
+        linkLabel: 'Official Site',
       },
     ],
   },
@@ -134,18 +171,24 @@ const SOUNDFONT_GENRES: Array<{ genre: string; badge: string; picks: SoundFontPi
         format: '.sfz (.zip)',
         bestFor: 'Emotional menus, cozy towns & piano themes',
         notes: 'Warm, expressive acoustic grand piano.',
+        url: 'https://sfzinstruments.github.io/pianos/salamander/',
+        linkLabel: 'SFZ Instruments',
       },
       {
         name: 'Nylon / Steel Acoustic Guitar & Celtic Harp SF2',
         format: '.sf2',
         bestFor: 'Tavern, camp, farming & exploration themes',
         notes: 'Pairs great with the built-in Acoustic/Plucked bank (Guitar, Banjo, Ukulele).',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=acoustic+guitar',
+        linkLabel: 'Browse Guitar SF2s',
       },
       {
         name: 'Rhodes / Wurlitzer Electric Piano SF2',
         format: '.sf2',
         bestFor: 'Lo-fi, puzzle games, chill menus & dialogue',
         notes: 'Try with maj7 and m7 Chord Flavors for instant cozy warmth.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=rhodes',
+        linkLabel: 'Browse Rhodes SF2s',
       },
     ],
   },
@@ -164,6 +207,8 @@ const SOUNDFONT_GENRES: Array<{ genre: string; badge: string; picks: SoundFontPi
         format: '.sf2 / .wav',
         bestFor: 'Synthwave, electronic & neon combat beats',
         notes: 'Drop individual .wav kicks/snares or load a drum kit SF2 on Percussion.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=808',
+        linkLabel: 'Browse 808/909 Kits',
       },
     ],
   },
@@ -176,12 +221,16 @@ const SOUNDFONT_GENRES: Array<{ genre: string; badge: string; picks: SoundFontPi
         format: '.sf2',
         bestFor: 'Boss battles, racing & high-energy combat',
         notes: 'Combine with the Power (5) Chord Flavor and Boss Auto-Fill groove.',
+        url: 'https://musical-artifacts.com/artifacts?formats=sf2&q=distortion+guitar',
+        linkLabel: 'Browse Rock Guitar SF2s',
       },
       {
-        name: 'Acoustic Rock / Metal Drum Kit SF2',
-        format: '.sf2',
+        name: 'Acoustic Rock / Metal Drum Kits',
+        format: '.sf2 / .sfz',
         bestFor: 'Punchy live-sounding combat percussion',
         notes: 'Look for GM-mapped kits (Kick=C1/36, Snare=D1/38, Hats=F#1/42).',
+        url: 'https://sfzinstruments.github.io/drums/',
+        linkLabel: 'SFZ Drum Directory',
       },
     ],
   },
@@ -330,10 +379,10 @@ export const HelpModal: React.FC = () => {
                   <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/40 space-y-1">
                     <div className="flex items-center gap-2 font-bold text-amber-200">
                       <span className="w-3 h-3 rounded-sm bg-amber-400 inline-block" />
-                      Gold (R / 3 / 5 / 7) — Anchors
+                      Gold (R / 3 / 5, + 7 on 7th chords)
                     </div>
                     <p className="text-[11px] text-zinc-300">
-                      The exact notes inside the current bar’s chord (Root, 3rd, 5th, and 7th). Landing on gold notes on beat 1 or holding them long always sounds grounded and locked in.
+                      The exact notes inside the current bar’s chord (Root, 3rd, and 5th — plus a <strong className="text-amber-300">7</strong> badge whenever a bar uses a 4-note 7th chord like <span className="font-mono text-amber-300">G7</span>, <span className="font-mono text-amber-300">maj7</span>, or <span className="font-mono text-amber-300">m7</span> via <em>Chord Flavor</em> or <em>Turnaround</em>). Landing on gold notes on beat 1 always sounds grounded and locked in.
                     </p>
                   </div>
                   <div className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/40 space-y-1">
@@ -458,6 +507,25 @@ export const HelpModal: React.FC = () => {
                   </p>
                 </div>
 
+                {/* Trusted Free Directories */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {SOUNDFONT_DIRECTORIES.map((dir) => (
+                    <a
+                      key={dir.label}
+                      href={dir.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/35 transition flex flex-col gap-0.5 group"
+                    >
+                      <span className="flex items-center justify-between gap-1 font-semibold text-purple-200 group-hover:text-purple-100">
+                        {dir.label}
+                        <ExternalLink className="w-3 h-3 shrink-0 opacity-75 group-hover:opacity-100" />
+                      </span>
+                      <span className="text-[10px] text-zinc-400">{dir.desc}</span>
+                    </a>
+                  ))}
+                </div>
+
                 <div className="space-y-3">
                   {SOUNDFONT_GENRES.map((group) => (
                     <div
@@ -473,16 +541,43 @@ export const HelpModal: React.FC = () => {
                         {group.picks.map((pick) => (
                           <div
                             key={pick.name}
-                            className="p-2.5 rounded bg-zinc-950/80 border border-zinc-800/80 space-y-0.5"
+                            className="p-2.5 rounded bg-zinc-950/80 border border-zinc-800/80 flex flex-col justify-between gap-1.5"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-zinc-100">{pick.name}</span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-300 shrink-0">
-                                {pick.format}
-                              </span>
+                            <div className="space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                {pick.url ? (
+                                  <a
+                                    href={pick.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-semibold text-zinc-100 hover:text-purple-300 transition inline-flex items-center gap-1"
+                                  >
+                                    {pick.name}
+                                    <ExternalLink className="w-3 h-3 shrink-0 text-purple-400" />
+                                  </a>
+                                ) : (
+                                  <span className="font-semibold text-zinc-100">{pick.name}</span>
+                                )}
+                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-300 shrink-0">
+                                  {pick.format}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-amber-300/90">{pick.bestFor}</div>
+                              <div className="text-[10px] text-zinc-400">{pick.notes}</div>
                             </div>
-                            <div className="text-[10px] text-amber-300/90">{pick.bestFor}</div>
-                            <div className="text-[10px] text-zinc-400">{pick.notes}</div>
+                            {pick.url && (
+                              <div>
+                                <a
+                                  href={pick.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-300 hover:text-purple-200 underline underline-offset-2"
+                                >
+                                  {pick.linkLabel ?? 'Download / Browse'}
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
