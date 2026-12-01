@@ -63,13 +63,25 @@ type DragMode =
     }
   | { type: 'erase' }
   | { type: 'scrub' }
-  | { type: 'gutter'; lastMidi: number };
+  | {
+      type: 'gutter';
+      lastMidi: number;
+      recorded?: {
+        noteId: string;
+        startBeat: number;
+        startTimeMs: number;
+        bpm: number;
+        grid: number;
+        totalBeats: number;
+      };
+    };
 
 export const PianoRollCanvas: React.FC = () => {
   const project = useDawStore((s) => s.project);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStemId = useDawStore((s) => s.activeStemId);
   const isPlaying = useDawStore((s) => s.isPlaying);
+  const isRecording = useDawStore((s) => s.isRecording);
   const tool = useDawStore((s) => s.tool);
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
   const scaleLock = useDawStore((s) => s.scaleLock);
@@ -86,6 +98,8 @@ export const PianoRollCanvas: React.FC = () => {
   const pushUndoSnapshot = useDawStore((s) => s.pushUndoSnapshot);
   const commitProjectChanges = useDawStore((s) => s.commitProjectChanges);
   const markAudioUnlocked = useDawStore((s) => s.markAudioUnlocked);
+  const addLiveMidi = useDawStore((s) => s.addLiveMidi);
+  const removeLiveMidi = useDawStore((s) => s.removeLiveMidi);
 
   const activeStem = section.stems[activeStemId];
   const beatsPerBar = getBeatsPerBar(project.timeSignature);
@@ -752,16 +766,71 @@ export const PianoRollCanvas: React.FC = () => {
     return pos.rawMidi;
   };
 
+  const startGutterNote = (midi: number) => {
+    void audioEngine.noteOn(activeStem.id, activeStem.instrumentId, midi, 0.85);
+    addLiveMidi(midi);
+
+    if (isPlaying && isRecording) {
+      const rawBeat = audioEngine.getCurrentBeat();
+      const quantized = Math.round(rawBeat / quantizeGrid) * quantizeGrid;
+      const startBeat = quantized >= totalBeats ? 0 : quantized;
+      const createdIds = addNotes(activeStemId, [
+        {
+          midi,
+          startBeat,
+          durationBeats: activeStem.isDrum ? Math.max(quantizeGrid, 0.25) : quantizeGrid,
+          velocity: 0.85,
+        },
+      ]);
+      if (!activeStem.isDrum && createdIds[0]) {
+        return {
+          noteId: createdIds[0],
+          startBeat,
+          startTimeMs: performance.now(),
+          bpm: project.bpm,
+          grid: quantizeGrid,
+          totalBeats,
+        };
+      }
+    }
+    return undefined;
+  };
+
+  const stopGutterNote = (
+    midi: number,
+    recorded?: {
+      noteId: string;
+      startBeat: number;
+      startTimeMs: number;
+      bpm: number;
+      grid: number;
+      totalBeats: number;
+    },
+  ) => {
+    audioEngine.noteOff(activeStem.id, midi);
+    removeLiveMidi(midi);
+
+    if (recorded) {
+      const { noteId, startBeat, startTimeMs, bpm, grid, totalBeats: maxBeats } = recorded;
+      const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
+      const quantizedDur = Math.round(heldBeats / grid) * grid;
+      const finalDur = Math.max(grid, Math.min(maxBeats - startBeat, quantizedDur));
+      if (finalDur > grid) {
+        updateNote(activeStemId, noteId, { durationBeats: finalDur }, true);
+      }
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pos = clientToGrid(e.clientX, e.clientY);
     if (!pos) return;
     markAudioUnlocked();
 
-    // Left gutter click/drag: audition pitch / drum hit & support piano glissando
+    // Left gutter click/drag: sustain pitch / drum hit, glissando, and live-record if armed
     if (pos.inGutter) {
       const clickedMidi = resolveGutterMidi(pos);
-      void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, clickedMidi, 0.3, 0.85);
-      dragRef.current = { type: 'gutter', lastMidi: clickedMidi };
+      const recorded = startGutterNote(clickedMidi);
+      dragRef.current = { type: 'gutter', lastMidi: clickedMidi, recorded };
       renderCanvas();
       return;
     }
@@ -967,8 +1036,9 @@ export const PianoRollCanvas: React.FC = () => {
     if (drag.type === 'gutter') {
       const nextMidi = resolveGutterMidi(pos);
       if (nextMidi !== drag.lastMidi) {
+        stopGutterNote(drag.lastMidi, drag.recorded);
         drag.lastMidi = nextMidi;
-        void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, nextMidi, 0.28, 0.85);
+        drag.recorded = startGutterNote(nextMidi);
         renderCanvas();
       }
       return;
@@ -1150,6 +1220,8 @@ export const PianoRollCanvas: React.FC = () => {
       } else if (drag.deleteOnClick) {
         removeNote(activeStemId, drag.anchorId);
       }
+    } else if (drag?.type === 'gutter') {
+      stopGutterNote(drag.lastMidi, drag.recorded);
     } else if (drag?.type === 'resize' && drag.didMutate) {
       commitProjectChanges();
     }
