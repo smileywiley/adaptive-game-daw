@@ -122,6 +122,7 @@ interface DawState {
   sequenceModalOpen: boolean;
   simulatorOpen: boolean;
   highlightedLegendTier: LegendTier | null;
+  scaleLockFlashCount: number;
 
   // Adaptive Game State Simulator
   simulatorEnabled: boolean; // When true, simIntensity drives vertical stem crossfading
@@ -144,6 +145,7 @@ interface DawState {
   setSequenceModalOpen: (open: boolean) => void;
   setSimulatorOpen: (open: boolean) => void;
   setHighlightedLegendTier: (tier: LegendTier | null) => void;
+  triggerScaleLockFlash: () => void;
   setSimulatorEnabled: (enabled: boolean) => void;
   setSimIntensity: (intensity: number) => void;
   setRecordedScenario: (scenario: SimulationScenario | null) => void;
@@ -300,6 +302,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   sequenceModalOpen: false,
   simulatorOpen: false,
   highlightedLegendTier: null,
+  scaleLockFlashCount: 0,
   simulatorEnabled: false,
   simIntensity: 0.75,
   recordedScenario: null,
@@ -327,6 +330,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   setSequenceModalOpen: (open) => set({ sequenceModalOpen: open }),
   setSimulatorOpen: (open) => set({ simulatorOpen: open }),
   setHighlightedLegendTier: (highlightedLegendTier) => set({ highlightedLegendTier }),
+  triggerScaleLockFlash: () => set((s) => ({ scaleLockFlashCount: s.scaleLockFlashCount + 1 })),
 
   setSimulatorEnabled: (enabled) => {
     const { simIntensity } = get();
