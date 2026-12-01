@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Copy,
   Eraser,
@@ -17,11 +17,21 @@ export const PianoRollToolbar: React.FC = () => {
   const tool = useDawStore((s) => s.tool);
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
   const scaleLock = useDawStore((s) => s.scaleLock);
+  const scaleLockFlashCount = useDawStore((s) => s.scaleLockFlashCount);
   const foldToScale = useDawStore((s) => s.foldToScale);
   const activeStemId = useDawStore((s) => s.activeStemId);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStem = section.stems[activeStemId];
   const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
+
+  const [scaleLockFlashing, setScaleLockFlashing] = useState(false);
+
+  useEffect(() => {
+    if (scaleLockFlashCount === 0) return;
+    setScaleLockFlashing(true);
+    const id = window.setTimeout(() => setScaleLockFlashing(false), 750);
+    return () => window.clearTimeout(id);
+  }, [scaleLockFlashCount]);
 
   const setTool = useDawStore((s) => s.setTool);
   const setQuantizeGrid = useDawStore((s) => s.setQuantizeGrid);
@@ -198,11 +208,13 @@ export const PianoRollToolbar: React.FC = () => {
             <button
               onClick={() => setScaleLock(!scaleLock)}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-medium transition cursor-pointer ${
-                scaleLock
-                  ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300'
-                  : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                scaleLockFlashing
+                  ? 'bg-amber-500/35 border-amber-400 text-amber-100 ring-2 ring-amber-400/80 shadow-lg shadow-amber-500/30 scale-105'
+                  : scaleLock
+                    ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
               }`}
-              title="Locks Pen drawing, QWERTY keys (A-K), and Mini USB MIDI white keys to the active scale so every note sounds in-key"
+              title="Locks piano keys, Pen drawing, QWERTY keys (A-K), and Mini USB MIDI white keys to the active scale so every note sounds in-key"
             >
               {scaleLock ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
               Scale-Lock {scaleLock ? 'ON' : 'OFF'}

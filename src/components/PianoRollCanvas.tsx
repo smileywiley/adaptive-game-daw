@@ -7,6 +7,7 @@ import {
   getNoteRole,
   getScaleMidiNotes,
   getScaleStepDelta,
+  isPitchInScale,
   midiToNoteName,
   shiftMidiByScaleSteps,
   snapMidiToScale,
@@ -100,6 +101,7 @@ export const PianoRollCanvas: React.FC = () => {
   const markAudioUnlocked = useDawStore((s) => s.markAudioUnlocked);
   const addLiveMidi = useDawStore((s) => s.addLiveMidi);
   const removeLiveMidi = useDawStore((s) => s.removeLiveMidi);
+  const triggerScaleLockFlash = useDawStore((s) => s.triggerScaleLockFlash);
 
   const activeStem = section.stems[activeStemId];
   const beatsPerBar = getBeatsPerBar(project.timeSignature);
@@ -766,7 +768,14 @@ export const PianoRollCanvas: React.FC = () => {
     return pos.rawMidi;
   };
 
+  const isGutterKeyLockedOut = (midi: number): boolean =>
+    !activeStem.isDrum && scaleLock && !isPitchInScale(midi, section.root, section.scaleId);
+
   const startGutterNote = (midi: number) => {
+    if (isGutterKeyLockedOut(midi)) {
+      triggerScaleLockFlash();
+      return undefined;
+    }
     void audioEngine.noteOn(activeStem.id, activeStem.instrumentId, midi, 0.85);
     addLiveMidi(midi);
 
@@ -807,6 +816,7 @@ export const PianoRollCanvas: React.FC = () => {
       totalBeats: number;
     },
   ) => {
+    if (isGutterKeyLockedOut(midi) && !recorded) return;
     audioEngine.noteOff(activeStem.id, midi);
     removeLiveMidi(midi);
 
