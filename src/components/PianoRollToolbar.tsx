@@ -6,12 +6,21 @@ import {
   Lock,
   MousePointer2,
   Pencil,
+  Repeat,
+  Scissors,
   Sparkles,
   Unlock,
   X,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
-import { ArpFeel, ArpPattern, DrawingTool, QuantizeGrid } from '../types/daw';
+import { ArpFeel, ArpPattern, DrawingTool, NoteRepeatRate, QuantizeGrid } from '../types/daw';
+
+const REPEAT_RATES: { value: NoteRepeatRate; label: string }[] = [
+  { value: 1, label: '1/4' },
+  { value: 0.5, label: '1/8' },
+  { value: 0.25, label: '1/16' },
+  { value: 0.125, label: '1/32' },
+];
 
 const ARP_PATTERNS: { id: ArpPattern; label: string; hint: string }[] = [
   { id: 'up', label: 'Up', hint: 'Classic ascending chord arpeggio (R → 3 → 5)' },
@@ -35,6 +44,8 @@ export const PianoRollToolbar: React.FC = () => {
   const scaleLockFlashCount = useDawStore((s) => s.scaleLockFlashCount);
   const foldToScale = useDawStore((s) => s.foldToScale);
   const arpSettings = useDawStore((s) => s.arpSettings);
+  const noteRepeatEnabled = useDawStore((s) => s.noteRepeatEnabled);
+  const noteRepeatRate = useDawStore((s) => s.noteRepeatRate);
   const activeStemId = useDawStore((s) => s.activeStemId);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStem = section.stems[activeStemId];
@@ -54,9 +65,12 @@ export const PianoRollToolbar: React.FC = () => {
   const setScaleLock = useDawStore((s) => s.setScaleLock);
   const setFoldToScale = useDawStore((s) => s.setFoldToScale);
   const setArpSettings = useDawStore((s) => s.setArpSettings);
+  const setNoteRepeatEnabled = useDawStore((s) => s.setNoteRepeatEnabled);
+  const setNoteRepeatRate = useDawStore((s) => s.setNoteRepeatRate);
   const setSelectedNoteIds = useDawStore((s) => s.setSelectedNoteIds);
   const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
   const duplicateNotes = useDawStore((s) => s.duplicateNotes);
+  const chopNotes = useDawStore((s) => s.chopNotes);
   const copyBarToAllBars = useDawStore((s) => s.copyBarToAllBars);
   const fillSectionWithArp = useDawStore((s) => s.fillSectionWithArp);
 
@@ -190,6 +204,17 @@ export const PianoRollToolbar: React.FC = () => {
           )
         )}
 
+        {/* Break Up Long Notes (Chop to Grid Snap or Halve) */}
+        <button
+          disabled={activeStem.notes.length === 0}
+          onClick={() => chopNotes(activeStemId, targetIds, quantizeGrid)}
+          className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+          title={`Break up ${shiftTargetLabel} into ${quantizeGrid === 1 ? '1/4' : quantizeGrid === 0.5 ? '1/8' : '1/16'} slices (or halve short notes)`}
+        >
+          <Scissors className="w-3 h-3" />
+          Chop
+        </button>
+
         {selectedNoteIds.length > 0 && (
           <button
             onClick={() => setSelectedNoteIds([])}
@@ -202,8 +227,44 @@ export const PianoRollToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* Right: Grid Snap + Beginner Guardrails */}
-      <div className="flex items-center gap-2">
+      {/* Right: Note Repeat + Grid Snap + Beginner Guardrails */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {/* Live Hold Note Repeat (MPC / Arturia style) */}
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setNoteRepeatEnabled(!noteRepeatEnabled)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-medium transition cursor-pointer ${
+              noteRepeatEnabled
+                ? 'bg-rose-500/20 border-rose-500/60 text-rose-200 shadow-sm'
+                : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Note Repeat: Hold any MIDI key, QWERTY key, or left piano key to automatically repeat notes in sync with your BPM (great for hi-hat rolls & pulsing bass!)"
+          >
+            <Repeat className="w-3.5 h-3.5" />
+            Repeat {noteRepeatEnabled ? 'ON' : ''}
+          </button>
+          {noteRepeatEnabled && (
+            <div
+              className="flex items-center gap-0.5 bg-zinc-950 border border-rose-500/40 rounded px-1 py-0.5"
+              title="Note Repeat speed"
+            >
+              {REPEAT_RATES.map((r) => (
+                <button
+                  key={r.value}
+                  onClick={() => setNoteRepeatRate(r.value)}
+                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] cursor-pointer transition ${
+                    noteRepeatRate === r.value
+                      ? 'bg-rose-500/30 text-rose-100 font-semibold'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-xs">
           <span className="text-[10px] uppercase text-zinc-500 pr-1">Snap</span>
           {grids.map((g) => (

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDawStore } from '../store/useDawStore';
 import { audioEngine } from '../audio/audioEngine';
+import { NoteRepeatHandle, startNoteRepeat } from '../audio/noteRepeat';
 import {
   buildArpPool,
   generateArpStepNotes,
@@ -774,11 +775,36 @@ export const PianoRollCanvas: React.FC = () => {
   const isGutterKeyLockedOut = (midi: number): boolean =>
     !activeStem.isDrum && scaleLock && !isPitchInScale(midi, section.root, section.scaleId);
 
+  const gutterRepeatRef = useRef<NoteRepeatHandle | null>(null);
+
+  useEffect(() => {
+    return () => {
+      gutterRepeatRef.current?.stop();
+      gutterRepeatRef.current = null;
+    };
+  }, []);
+
   const startGutterNote = (midi: number) => {
+    gutterRepeatRef.current?.stop();
+    gutterRepeatRef.current = null;
+
     if (isGutterKeyLockedOut(midi)) {
       triggerScaleLockFlash();
       return undefined;
     }
+
+    if (useDawStore.getState().noteRepeatEnabled) {
+      gutterRepeatRef.current = startNoteRepeat(
+        activeStem.id,
+        activeStem.instrumentId,
+        [midi],
+        0.85,
+        activeStem.isDrum,
+      );
+      addLiveMidi(midi);
+      return undefined;
+    }
+
     void audioEngine.noteOn(activeStem.id, activeStem.instrumentId, midi, 0.85);
     addLiveMidi(midi);
 
@@ -819,6 +845,12 @@ export const PianoRollCanvas: React.FC = () => {
       totalBeats: number;
     },
   ) => {
+    if (gutterRepeatRef.current) {
+      gutterRepeatRef.current.stop();
+      gutterRepeatRef.current = null;
+      removeLiveMidi(midi);
+      return;
+    }
     if (isGutterKeyLockedOut(midi) && !recorded) return;
     audioEngine.noteOff(activeStem.id, midi);
     removeLiveMidi(midi);
