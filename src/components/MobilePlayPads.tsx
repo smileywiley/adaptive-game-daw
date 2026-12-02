@@ -12,7 +12,7 @@ import {
   midiToNoteName,
   scaleDegreeToMidi,
 } from '../theory/musicTheory';
-import { DRUM_LANES, NoteRepeatRate, STEM_ORDER } from '../types/daw';
+import { DRUM_LANES, NoteRepeatRate, STEM_ORDER, StemId } from '../types/daw';
 
 const REPEAT_RATES: { value: NoteRepeatRate; label: string }[] = [
   { value: 1, label: '1/4' },
@@ -22,6 +22,7 @@ const REPEAT_RATES: { value: NoteRepeatRate; label: string }[] = [
 ];
 
 interface ActiveTouchPad {
+  stemId: StemId;
   midis: number[];
   repeatHandle?: NoteRepeatHandle;
   recorded?: {
@@ -56,22 +57,56 @@ export const MobilePlayPads: React.FC = () => {
 
   const activePadsRef = useRef<Map<string, ActiveTouchPad>>(new Map());
 
-  useEffect(() => {
-    return () => {
-      for (const pad of activePadsRef.current.values()) {
-        pad.repeatHandle?.stop();
+  const handlePadUp = (padKey: string) => {
+    const pad = activePadsRef.current.get(padKey);
+    if (!pad) return;
+    activePadsRef.current.delete(padKey);
+    pad.repeatHandle?.stop();
+
+    const state = useDawStore.getState();
+    for (const m of pad.midis) {
+      if (!pad.repeatHandle) {
+        audioEngine.noteOff(pad.stemId, m);
       }
-      activePadsRef.current.clear();
+      state.removeLiveMidi(m);
+    }
+
+    if (pad.recorded) {
+      const { noteIds, startBeat, startTimeMs, bpm, grid, totalBeats } = pad.recorded;
+      const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
+      const quantizedDur = Math.round(heldBeats / grid) * grid;
+      const finalDur = Math.max(grid, Math.min(totalBeats - startBeat, quantizedDur));
+      if (finalDur > grid) {
+        for (let i = 0; i < noteIds.length; i++) {
+          state.updateNote(pad.stemId, noteIds[i], { durationBeats: finalDur }, i === noteIds.length - 1);
+        }
+      }
+    }
+  };
+
+  useEffect(() => {
+    const releaseAllPads = () => {
+      for (const padKey of Array.from(activePadsRef.current.keys())) {
+        handlePadUp(padKey);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.hidden) releaseAllPads();
+    };
+    window.addEventListener('blur', releaseAllPads);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', releaseAllPads);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      releaseAllPads();
     };
   }, []);
 
   const handlePadDown = (padKey: string, midis: number[], velocity = 0.85) => {
     markAudioUnlocked();
     // Clean up any stale hold on same padKey
-    const existing = activePadsRef.current.get(padKey);
-    if (existing) {
-      existing.repeatHandle?.stop();
-      activePadsRef.current.delete(padKey);
+    if (activePadsRef.current.has(padKey)) {
+      handlePadUp(padKey);
     }
 
     const state = useDawStore.getState();
@@ -85,7 +120,7 @@ export const MobilePlayPads: React.FC = () => {
         velocity,
         stem.isDrum,
       );
-      activePadsRef.current.set(padKey, { midis, repeatHandle });
+      activePadsRef.current.set(padKey, { stemId: stem.id, midis, repeatHandle });
       for (const m of midis) state.addLiveMidi(m);
       return;
     }
@@ -119,42 +154,18 @@ export const MobilePlayPads: React.FC = () => {
       }
     }
 
-    activePadsRef.current.set(padKey, { midis, recorded });
+    activePadsRef.current.set(padKey, { stemId: stem.id, midis, recorded });
     for (const m of midis) {
       void audioEngine.noteOn(stem.id, stem.instrumentId, m, velocity);
       state.addLiveMidi(m);
     }
   };
 
-  const handlePadUp = (padKey: string) => {
-    const pad = activePadsRef.current.get(padKey);
-    if (!pad) return;
-    activePadsRef.current.delete(padKey);
-    pad.repeatHandle?.stop();
-
-    const state = useDawStore.getState();
-    for (const m of pad.midis) {
-      if (!pad.repeatHandle) {
-        audioEngine.noteOff(activeStemId, m);
-      }
-      state.removeLiveMidi(m);
-    }
-
-    if (pad.recorded) {
-      const { noteIds, startBeat, startTimeMs, bpm, grid, totalBeats } = pad.recorded;
-      const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
-      const quantizedDur = Math.round(heldBeats / grid) * grid;
-      const finalDur = Math.max(grid, Math.min(totalBeats - startBeat, quantizedDur));
-      if (finalDur > grid) {
-        for (let i = 0; i < noteIds.length; i++) {
-          state.updateNote(activeStemId, noteIds[i], { durationBeats: finalDur }, i === noteIds.length - 1);
-        }
-      }
-    }
-  };
-
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 space-y-3 bg-zinc-950 select-none">
+    <div
+      className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 space-y-3 bg-zinc-950 select-none"
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {/* Stem Quick-Switcher Strip */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
         {STEM_ORDER.map((stemId) => {
@@ -251,6 +262,7 @@ export const MobilePlayPads: React.FC = () => {
                 <button
                   key={lane.midi}
                   type="button"
+                  onContextMenu={(e) => e.preventDefault()}
                   onPointerDown={(e) => {
                     e.preventDefault();
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -258,20 +270,21 @@ export const MobilePlayPads: React.FC = () => {
                   }}
                   onPointerUp={() => handlePadUp(padKey)}
                   onPointerCancel={() => handlePadUp(padKey)}
-                  className={`touch-none rounded-xl border-2 p-4 flex flex-col items-start justify-between min-h-[82px] transition active:scale-[0.97] cursor-pointer ${
+                  onLostPointerCapture={() => handlePadUp(padKey)}
+                  className={`touch-pad rounded-xl border-2 p-4 flex flex-col items-start justify-between min-h-[82px] transition active:scale-[0.97] cursor-pointer ${
                     isLit
                       ? 'bg-amber-500 text-zinc-950 border-amber-300 shadow-lg shadow-amber-500/30'
                       : 'bg-zinc-900 border-zinc-700/90 text-zinc-100'
                   }`}
                 >
-                  <div className="flex items-center gap-2 w-full justify-between">
+                  <div className="flex items-center gap-2 w-full justify-between pointer-events-none">
                     <span className="text-sm font-bold">{lane.name}</span>
                     <span
                       className="w-3 h-3 rounded-full shrink-0"
                       style={{ backgroundColor: isLit ? '#18181b' : lane.color }}
                     />
                   </div>
-                  <span className={`text-[11px] ${isLit ? 'text-zinc-900' : 'text-zinc-400'}`}>
+                  <span className={`text-[11px] pointer-events-none ${isLit ? 'text-zinc-900' : 'text-zinc-400'}`}>
                     {lane.hint}
                   </span>
                 </button>
@@ -293,6 +306,7 @@ export const MobilePlayPads: React.FC = () => {
                   <button
                     key={chord.romanNumeral}
                     type="button"
+                    onContextMenu={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -300,10 +314,11 @@ export const MobilePlayPads: React.FC = () => {
                     }}
                     onPointerUp={() => handlePadUp(padKey)}
                     onPointerCancel={() => handlePadUp(padKey)}
-                    className="touch-none rounded-xl bg-zinc-900 active:bg-cyan-500/30 border border-zinc-700 active:border-cyan-400 py-2.5 px-2 text-center transition cursor-pointer"
+                    onLostPointerCapture={() => handlePadUp(padKey)}
+                    className="touch-pad rounded-xl bg-zinc-900 active:bg-cyan-500/30 border border-zinc-700 active:border-cyan-400 py-2.5 px-2 text-center transition cursor-pointer"
                   >
-                    <div className="text-xs font-bold text-cyan-300">{chord.romanNumeral}</div>
-                    <div className="text-[11px] font-mono text-zinc-200">
+                    <div className="text-xs font-bold text-cyan-300 pointer-events-none">{chord.romanNumeral}</div>
+                    <div className="text-[11px] font-mono text-zinc-200 pointer-events-none">
                       {formatChordName(chord)}
                     </div>
                   </button>
@@ -341,6 +356,7 @@ export const MobilePlayPads: React.FC = () => {
                   <button
                     key={idx}
                     type="button"
+                    onContextMenu={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -348,7 +364,8 @@ export const MobilePlayPads: React.FC = () => {
                     }}
                     onPointerUp={() => handlePadUp(padKey)}
                     onPointerCancel={() => handlePadUp(padKey)}
-                    className={`touch-none rounded-xl border-2 px-3 py-3.5 flex items-center justify-between transition active:scale-[0.97] cursor-pointer ${
+                    onLostPointerCapture={() => handlePadUp(padKey)}
+                    className={`touch-pad rounded-xl border-2 px-3 py-3.5 flex items-center justify-between transition active:scale-[0.97] cursor-pointer ${
                       isLit
                         ? 'bg-amber-400 text-zinc-950 border-amber-200 shadow-lg shadow-amber-500/30'
                         : isChordTone
@@ -356,17 +373,23 @@ export const MobilePlayPads: React.FC = () => {
                           : 'bg-zinc-900 border-cyan-500/35 text-zinc-100'
                     }`}
                   >
-                    <span className="text-base font-bold font-mono">{midiToNoteName(midi)}</span>
+                    <span className="text-base font-bold font-mono pointer-events-none">
+                      {midiToNoteName(midi)}
+                    </span>
                     {badge ? (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold pointer-events-none ${
                           isLit ? 'bg-zinc-950 text-amber-300' : 'bg-amber-400 text-zinc-950'
                         }`}
                       >
                         {badge}
                       </span>
                     ) : (
-                      <span className={`text-[10px] ${isLit ? 'text-zinc-900' : 'text-cyan-300/80'}`}>
+                      <span
+                        className={`text-[10px] pointer-events-none ${
+                          isLit ? 'text-zinc-900' : 'text-cyan-300/80'
+                        }`}
+                      >
                         Scale
                       </span>
                     )}

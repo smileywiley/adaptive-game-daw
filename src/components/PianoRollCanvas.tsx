@@ -1405,13 +1405,14 @@ export const PianoRollCanvas: React.FC = () => {
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onPointerLeave={handlePointerLeave}
             onContextMenu={(e) => e.preventDefault()}
             style={{
               width: viewport.width,
               height: viewport.height,
             }}
-            className="sticky top-0 left-0 block cursor-crosshair touch-none"
+            className="sticky top-0 left-0 block cursor-crosshair touch-pad"
           />
         </div>
       </div>
