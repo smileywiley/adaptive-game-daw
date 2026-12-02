@@ -92,7 +92,13 @@ class DawAudioEngine {
   private ensureMasterBus(): Tone.Volume {
     if (!this.initialized || !this.masterGain) {
       this.masterLimiter = new Tone.Limiter(-1.5).toDestination();
-      this.masterGain = new Tone.Volume(this.masterVolumeDb).connect(this.masterLimiter);
+      const compressor = new Tone.Compressor({
+        threshold: -14,
+        ratio: 3,
+        attack: 0.01,
+        release: 0.15,
+      }).connect(this.masterLimiter);
+      this.masterGain = new Tone.Volume(this.masterVolumeDb).connect(compressor);
       this.masterGain.mute = this.masterMuted;
       this.loopDuckBus = new Tone.Volume(0).connect(this.masterGain);
       this.initialized = true;
@@ -128,6 +134,18 @@ class DawAudioEngine {
   }
 
   async ensureStarted(): Promise<boolean> {
+    if (!this.initialized) {
+      const isMobile =
+        typeof navigator !== 'undefined' &&
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      if (isMobile && Tone.getContext().state !== 'running') {
+        try {
+          Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.12 }));
+        } catch {
+          // keep default context if browser rejects custom context
+        }
+      }
+    }
     if (Tone.getContext().state !== 'running') {
       await Tone.start();
     }

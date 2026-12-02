@@ -240,16 +240,13 @@ export function createCustomSamplerVoice(
   destination: Tone.ToneAudioNode,
 ): SynthVoiceWrapper {
   const output = new Tone.Volume(0).connect(destination);
-  const hallReverb = new Tone.Freeverb({
-    roomSize: 0.84,
-    dampening: 2400,
-    wet: 0,
-  }).connect(output);
+  let hallReverb: Tone.Freeverb | null = null;
+  let reverbConnected = false;
   const sampler = new Tone.Sampler({
     urls: entry.sampleUrls,
     attack: entry.attackSec,
     release: entry.releaseSec,
-  }).connect(hallReverb);
+  }).connect(output);
 
   return {
     presetId,
@@ -272,7 +269,25 @@ export function createCustomSamplerVoice(
         sampler.attack = tone?.attackSec ?? entry.attackSec;
         sampler.release = tone?.releaseSec ?? entry.releaseSec;
       }
-      hallReverb.wet.value = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+      const wet = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+      if (wet > 0.005) {
+        if (!hallReverb) {
+          hallReverb = new Tone.Freeverb({ roomSize: 0.84, dampening: 2400, wet });
+        } else {
+          hallReverb.wet.value = wet;
+        }
+        if (!reverbConnected) {
+          sampler.disconnect();
+          sampler.connect(hallReverb);
+          hallReverb.connect(output);
+          reverbConnected = true;
+        }
+      } else if (reverbConnected) {
+        sampler.disconnect();
+        hallReverb?.disconnect();
+        sampler.connect(output);
+        reverbConnected = false;
+      }
     },
     releaseAll: () => {
       try {
@@ -284,7 +299,7 @@ export function createCustomSamplerVoice(
     dispose: () => {
       try {
         sampler.dispose();
-        hallReverb.dispose();
+        hallReverb?.dispose();
         output.dispose();
       } catch {
         // ignore
