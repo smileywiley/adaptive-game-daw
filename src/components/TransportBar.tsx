@@ -97,7 +97,17 @@ export const TransportBar: React.FC = () => {
             <Music className="w-4 h-4 text-zinc-950" />
           </div>
           <div className="leading-tight">
-            <div className="text-sm font-bold tracking-tight text-zinc-100">TheoryDAW</div>
+            <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-100">
+              <span>TheoryDAW</span>
+              {typeof window !== 'undefined' && window.location.pathname.includes('/beta/') && (
+                <span
+                  className="px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/60 text-[9px] font-mono font-bold uppercase tracking-wider text-purple-200"
+                  title="Experimental /beta/ preview build (uses isolated browser storage)"
+                >
+                  Beta
+                </span>
+              )}
+            </div>
             <div className="text-[10px] text-zinc-400">Adaptive Game Studio</div>
           </div>
         </div>

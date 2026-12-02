@@ -2,8 +2,14 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'experimental']
   workflow_dispatch:
+    inputs:
+      beta_ref:
+        description: 'Branch to deploy to /beta/ (defaults to experimental)'
+        required: false
+        default: 'experimental'
+        type: string
 
 permissions:
   contents: read
@@ -18,22 +24,69 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout main (production)
         uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-src
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies
-        run: npm install
-      - name: Run tests
-        run: npm test
-      - name: Build
-        run: npm run build
+
+      - name: Build production (main)
+        working-directory: main-src
+        run: |
+          npm install
+          npm test
+          npm run build
+          mkdir -p ../site
+          cp -r dist/. ../site/
+
+      - name: Check beta branch
+        id: resolve_beta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.beta_ref }}" ]; then
+            CANDIDATE="${{ github.event.inputs.beta_ref }}"
+          elif [ "${{ github.ref_name }}" != "main" ]; then
+            CANDIDATE="${{ github.ref_name }}"
+          else
+            CANDIDATE="experimental"
+          fi
+
+          if git -C main-src ls-remote --exit-code --heads origin "$CANDIDATE" >/dev/null 2>&1; then
+            echo "has_beta=true" >> "$GITHUB_OUTPUT"
+            echo "beta_ref=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "Deploying beta from branch: $CANDIDATE"
+          else
+            echo "has_beta=false" >> "$GITHUB_OUTPUT"
+            echo "No beta branch '$CANDIDATE' found on origin — skipping /beta/ build."
+          fi
+
+      - name: Checkout beta branch
+        if: steps.resolve_beta.outputs.has_beta == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve_beta.outputs.beta_ref }}
+          path: beta-src
+
+      - name: Build beta (/beta/)
+        if: steps.resolve_beta.outputs.has_beta == 'true'
+        working-directory: beta-src
+        run: |
+          npm install
+          npm test
+          npx tsc -b
+          npx vite build --base=/adaptive-game-daw/beta/
+          mkdir -p ../site/beta
+          cp -r dist/. ../site/beta/
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ./site
 
   deploy:
     environment:
