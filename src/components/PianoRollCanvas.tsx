@@ -778,7 +778,13 @@ export const PianoRollCanvas: React.FC = () => {
   const gutterRepeatRef = useRef<NoteRepeatHandle | null>(null);
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    const suppressLongPress = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    canvas?.addEventListener('touchstart', suppressLongPress, { passive: false });
     return () => {
+      canvas?.removeEventListener('touchstart', suppressLongPress);
       gutterRepeatRef.current?.stop();
       gutterRepeatRef.current = null;
     };

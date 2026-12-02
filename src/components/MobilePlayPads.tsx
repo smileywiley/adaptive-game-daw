@@ -56,6 +56,7 @@ export const MobilePlayPads: React.FC = () => {
   const activeBarChord = section.chords[0];
 
   const activePadsRef = useRef<Map<string, ActiveTouchPad>>(new Map());
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const handlePadUp = (padKey: string) => {
     const pad = activePadsRef.current.get(padKey);
@@ -85,6 +86,14 @@ export const MobilePlayPads: React.FC = () => {
   };
 
   useEffect(() => {
+    const el = containerRef.current;
+    const suppressLongPress = (e: TouchEvent) => {
+      if (e.target instanceof Element && e.target.closest('.touch-pad')) {
+        e.preventDefault();
+      }
+    };
+    el?.addEventListener('touchstart', suppressLongPress, { passive: false });
+
     const releaseAllPads = () => {
       for (const padKey of Array.from(activePadsRef.current.keys())) {
         handlePadUp(padKey);
@@ -96,6 +105,7 @@ export const MobilePlayPads: React.FC = () => {
     window.addEventListener('blur', releaseAllPads);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      el?.removeEventListener('touchstart', suppressLongPress);
       window.removeEventListener('blur', releaseAllPads);
       document.removeEventListener('visibilitychange', handleVisibility);
       releaseAllPads();
@@ -163,6 +173,7 @@ export const MobilePlayPads: React.FC = () => {
 
   return (
     <div
+      ref={containerRef}
       className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 space-y-3 bg-zinc-950 select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
