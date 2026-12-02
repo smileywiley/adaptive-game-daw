@@ -182,7 +182,7 @@ export const SectionTabsBar: React.FC = () => {
       </div>
 
       {/* Right: After Flow Rule + Enter On + Fill Bridge + Keep Beat */}
-      <div className="flex items-center gap-2 text-[11px] shrink-0">
+      <div className="hidden md:flex items-center gap-2 text-[11px] shrink-0">
         {activeRole !== 'stinger' && (
           <div
             className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded px-2 py-0.5"
