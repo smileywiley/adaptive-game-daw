@@ -1110,11 +1110,27 @@ export const PianoRollCanvas: React.FC = () => {
           : pos.rawMidi;
 
       if (nextMidi !== drag.midi) {
+        // Commit the note on the previous row before starting a fresh note on the new row
+        const prevStart = Math.min(drag.startBeat, drag.endBeat);
+        const prevDur = Math.max(
+          quantizeGrid,
+          Math.abs(drag.endBeat - drag.startBeat) + quantizeGrid,
+        );
+        addNotes(activeStemId, [
+          {
+            midi: drag.midi,
+            startBeat: prevStart,
+            durationBeats: prevDur,
+            velocity: 0.85,
+          },
+        ]);
+
         drag.midi = nextMidi;
+        drag.startBeat = snappedBeat;
+        drag.endBeat = snappedBeat;
         void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, nextMidi, 0.22, 0.82);
         needsRedraw = true;
-      }
-      if (drag.endBeat !== snappedBeat) {
+      } else if (drag.endBeat !== snappedBeat) {
         drag.endBeat = snappedBeat;
         needsRedraw = true;
       }
