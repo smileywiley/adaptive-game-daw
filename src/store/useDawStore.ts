@@ -36,7 +36,9 @@ import {
 } from '../theory/musicTheory';
 import { audioEngine } from '../audio/audioEngine';
 
-const STORAGE_KEY = 'theory_daw_project_v1';
+const IS_BETA_BUILD =
+  typeof window !== 'undefined' && window.location.pathname.includes('/beta/');
+const STORAGE_KEY = IS_BETA_BUILD ? 'theory_daw_project_v1_beta' : 'theory_daw_project_v1';
 
 function isValidDawProject(value: unknown): value is DawProject {
   if (!value || typeof value !== 'object') return false;
