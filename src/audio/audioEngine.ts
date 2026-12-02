@@ -45,6 +45,8 @@ class DawAudioEngine {
   private countInTimers: number[] = [];
   private countInResolve: ((completed: boolean) => void) | null = null;
   private suppressedNoteIds = new Map<string, number>();
+  private liveNoteTokens = new Map<string, number>();
+  private liveNoteSeq = 0;
   private scheduledEventIds: number[] = [];
   private loopBeats = 16;
   private currentBpm = 110;
@@ -134,18 +136,6 @@ class DawAudioEngine {
   }
 
   async ensureStarted(): Promise<boolean> {
-    if (!this.initialized) {
-      const isMobile =
-        typeof navigator !== 'undefined' &&
-        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-      if (isMobile && Tone.getContext().state !== 'running') {
-        try {
-          Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.12 }));
-        } catch {
-          // keep default context if browser rejects custom context
-        }
-      }
-    }
     if (Tone.getContext().state !== 'running') {
       await Tone.start();
     }
@@ -636,12 +626,29 @@ class DawAudioEngine {
   }
 
   async noteOn(stemId: StemId, presetId: InstrumentPresetId, midi: number, velocity = 0.8): Promise<void> {
+    const key = `${stemId}:${midi}`;
+    const token = ++this.liveNoteSeq;
+    this.liveNoteTokens.set(key, token);
+
+    if (Tone.getContext().state === 'running' && this.initialized) {
+      const voice = this.getOrCreateVoice(stemId, presetId);
+      voice.triggerAttack(midi, undefined, velocity);
+      return;
+    }
+
     await this.ensureStarted();
     const voice = this.getOrCreateVoice(stemId, presetId);
+    if (this.liveNoteTokens.get(key) !== token) {
+      // User already released while AudioContext was unlocking on first tap: play a clean short hit instead of sticking
+      voice.triggerAttackRelease(midi, 0.16, undefined, velocity);
+      return;
+    }
     voice.triggerAttack(midi, undefined, velocity);
   }
 
   noteOff(stemId: StemId, midi: number): void {
+    const key = `${stemId}:${midi}`;
+    this.liveNoteTokens.delete(key);
     const voice = this.voices[stemId];
     voice?.triggerRelease(midi);
   }
@@ -795,6 +802,18 @@ class DawAudioEngine {
     };
 
     return { mode, barNumber: foundBar >= 0 ? foundBar + 1 : undefined };
+  }
+}
+
+if (
+  typeof window !== 'undefined' &&
+  typeof navigator !== 'undefined' &&
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+) {
+  try {
+    Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.12 }));
+  } catch {
+    // ignore if AudioContext cannot be constructed before gesture
   }
 }
 

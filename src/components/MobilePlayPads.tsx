@@ -55,21 +55,26 @@ export const MobilePlayPads: React.FC = () => {
   const chords = getScaleChordOptions(section.root, section.scaleId).slice(0, 6);
   const activeBarChord = section.chords[0];
 
-  const activePadsRef = useRef<Map<string, ActiveTouchPad>>(new Map());
+  const activePadsRef = useRef<Map<number, ActiveTouchPad>>(new Map());
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const handlePadUp = (padKey: string) => {
-    const pad = activePadsRef.current.get(padKey);
+  const handlePadUp = (pointerId: number) => {
+    const pad = activePadsRef.current.get(pointerId);
     if (!pad) return;
-    activePadsRef.current.delete(padKey);
+    activePadsRef.current.delete(pointerId);
     pad.repeatHandle?.stop();
 
     const state = useDawStore.getState();
     for (const m of pad.midis) {
-      if (!pad.repeatHandle) {
-        audioEngine.noteOff(pad.stemId, m);
+      const stillHeldByOther = Array.from(activePadsRef.current.values()).some(
+        (other) => other.stemId === pad.stemId && other.midis.includes(m),
+      );
+      if (!stillHeldByOther) {
+        if (!pad.repeatHandle) {
+          audioEngine.noteOff(pad.stemId, m);
+        }
+        state.removeLiveMidi(m);
       }
-      state.removeLiveMidi(m);
     }
 
     if (pad.recorded) {
@@ -94,29 +99,38 @@ export const MobilePlayPads: React.FC = () => {
     };
     el?.addEventListener('touchstart', suppressLongPress, { passive: false });
 
+    const onWindowPointerEnd = (e: PointerEvent) => {
+      if (activePadsRef.current.has(e.pointerId)) {
+        handlePadUp(e.pointerId);
+      }
+    };
+
     const releaseAllPads = () => {
-      for (const padKey of Array.from(activePadsRef.current.keys())) {
-        handlePadUp(padKey);
+      for (const pointerId of Array.from(activePadsRef.current.keys())) {
+        handlePadUp(pointerId);
       }
     };
     const handleVisibility = () => {
       if (document.hidden) releaseAllPads();
     };
+    window.addEventListener('pointerup', onWindowPointerEnd);
+    window.addEventListener('pointercancel', onWindowPointerEnd);
     window.addEventListener('blur', releaseAllPads);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       el?.removeEventListener('touchstart', suppressLongPress);
+      window.removeEventListener('pointerup', onWindowPointerEnd);
+      window.removeEventListener('pointercancel', onWindowPointerEnd);
       window.removeEventListener('blur', releaseAllPads);
       document.removeEventListener('visibilitychange', handleVisibility);
       releaseAllPads();
     };
   }, []);
 
-  const handlePadDown = (padKey: string, midis: number[], velocity = 0.85) => {
+  const handlePadDown = (pointerId: number, midis: number[], velocity = 0.85) => {
     markAudioUnlocked();
-    // Clean up any stale hold on same padKey
-    if (activePadsRef.current.has(padKey)) {
-      handlePadUp(padKey);
+    if (activePadsRef.current.has(pointerId)) {
+      handlePadUp(pointerId);
     }
 
     const state = useDawStore.getState();
@@ -130,7 +144,7 @@ export const MobilePlayPads: React.FC = () => {
         velocity,
         stem.isDrum,
       );
-      activePadsRef.current.set(padKey, { stemId: stem.id, midis, repeatHandle });
+      activePadsRef.current.set(pointerId, { stemId: stem.id, midis, repeatHandle });
       for (const m of midis) state.addLiveMidi(m);
       return;
     }
@@ -164,7 +178,7 @@ export const MobilePlayPads: React.FC = () => {
       }
     }
 
-    activePadsRef.current.set(padKey, { stemId: stem.id, midis, recorded });
+    activePadsRef.current.set(pointerId, { stemId: stem.id, midis, recorded });
     for (const m of midis) {
       void audioEngine.noteOn(stem.id, stem.instrumentId, m, velocity);
       state.addLiveMidi(m);
@@ -268,7 +282,6 @@ export const MobilePlayPads: React.FC = () => {
             .reverse()
             .map((lane) => {
               const isLit = activeLiveMidis.includes(lane.midi);
-              const padKey = `drum_${lane.midi}`;
               return (
                 <button
                   key={lane.midi}
@@ -276,12 +289,16 @@ export const MobilePlayPads: React.FC = () => {
                   onContextMenu={(e) => e.preventDefault()}
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    handlePadDown(padKey, [lane.midi], 0.9);
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                    handlePadDown(e.pointerId, [lane.midi], 0.9);
                   }}
-                  onPointerUp={() => handlePadUp(padKey)}
-                  onPointerCancel={() => handlePadUp(padKey)}
-                  onLostPointerCapture={() => handlePadUp(padKey)}
+                  onPointerUp={(e) => handlePadUp(e.pointerId)}
+                  onPointerCancel={(e) => handlePadUp(e.pointerId)}
+                  onLostPointerCapture={(e) => handlePadUp(e.pointerId)}
                   className={`touch-pad rounded-xl border-2 p-4 flex flex-col items-start justify-between min-h-[82px] transition active:scale-[0.97] cursor-pointer ${
                     isLit
                       ? 'bg-amber-500 text-zinc-950 border-amber-300 shadow-lg shadow-amber-500/30'
@@ -310,8 +327,7 @@ export const MobilePlayPads: React.FC = () => {
               In-Key Chord Pads
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {chords.map((chord, idx) => {
-                const padKey = `chord_${idx}`;
+              {chords.map((chord) => {
                 const midis = getChordMidiVoicing(chord, Math.max(3, qwertyOctave - 1));
                 return (
                   <button
@@ -320,12 +336,16 @@ export const MobilePlayPads: React.FC = () => {
                     onContextMenu={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
                       e.preventDefault();
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      handlePadDown(padKey, midis, 0.75);
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      handlePadDown(e.pointerId, midis, 0.75);
                     }}
-                    onPointerUp={() => handlePadUp(padKey)}
-                    onPointerCancel={() => handlePadUp(padKey)}
-                    onLostPointerCapture={() => handlePadUp(padKey)}
+                    onPointerUp={(e) => handlePadUp(e.pointerId)}
+                    onPointerCancel={(e) => handlePadUp(e.pointerId)}
+                    onLostPointerCapture={(e) => handlePadUp(e.pointerId)}
                     className="touch-pad rounded-xl bg-zinc-900 active:bg-cyan-500/30 border border-zinc-700 active:border-cyan-400 py-2.5 px-2 text-center transition cursor-pointer"
                   >
                     <div className="text-xs font-bold text-cyan-300 pointer-events-none">{chord.romanNumeral}</div>
@@ -362,7 +382,6 @@ export const MobilePlayPads: React.FC = () => {
                         : role === 'seventh'
                           ? '7'
                           : null;
-                const padKey = `note_${idx}_${midi}`;
                 return (
                   <button
                     key={idx}
@@ -370,12 +389,16 @@ export const MobilePlayPads: React.FC = () => {
                     onContextMenu={(e) => e.preventDefault()}
                     onPointerDown={(e) => {
                       e.preventDefault();
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      handlePadDown(padKey, [midi], 0.85);
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      handlePadDown(e.pointerId, [midi], 0.85);
                     }}
-                    onPointerUp={() => handlePadUp(padKey)}
-                    onPointerCancel={() => handlePadUp(padKey)}
-                    onLostPointerCapture={() => handlePadUp(padKey)}
+                    onPointerUp={(e) => handlePadUp(e.pointerId)}
+                    onPointerCancel={(e) => handlePadUp(e.pointerId)}
+                    onLostPointerCapture={(e) => handlePadUp(e.pointerId)}
                     className={`touch-pad rounded-xl border-2 px-3 py-3.5 flex items-center justify-between transition active:scale-[0.97] cursor-pointer ${
                       isLit
                         ? 'bg-amber-400 text-zinc-950 border-amber-200 shadow-lg shadow-amber-500/30'
