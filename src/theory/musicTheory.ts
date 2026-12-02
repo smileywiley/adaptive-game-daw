@@ -1,10 +1,13 @@
 import {
+  ArpPattern,
+  ArpSettings,
   ChordEvent,
   ChordQuality,
   GrooveStyle,
   MidiNote,
   NoteRole,
   PitchClass,
+  QuantizeGrid,
   ScaleId,
   StemId,
   TensionLevel,
@@ -864,4 +867,175 @@ export function remapNotesToScale(
     const mappedMidi = Math.max(24, Math.min(108, newRootAnchor + newIntervals[deg]));
     return { ...note, midi: mappedMidi };
   });
+}
+
+/**
+ * Builds an ordered list of MIDI pitches for a fancy arpeggiator pattern
+ * across 1, 2, or 3 octaves from the given chord voicing.
+ */
+export function buildArpPool(
+  chord: Pick<ChordEvent, 'root' | 'quality'> | undefined,
+  baseOctave: number,
+  octaves: 1 | 2 | 3,
+  pattern: ArpPattern,
+  fallbackMidi = 60,
+): number[] {
+  const baseVoicing = chord ? getChordMidiVoicing(chord, baseOctave) : [fallbackMidi];
+  const ascending: number[] = [];
+  for (let oct = 0; oct < octaves; oct++) {
+    for (const midi of baseVoicing) {
+      const shifted = midi + oct * 12;
+      if (shifted <= 108) ascending.push(shifted);
+    }
+  }
+  if (ascending.length === 0) return [fallbackMidi];
+
+  switch (pattern) {
+    case 'down':
+      return [...ascending].reverse();
+    case 'up_down': {
+      if (ascending.length <= 2) return ascending;
+      const downPart = ascending.slice(1, -1).reverse();
+      return [...ascending, ...downPart];
+    }
+    case 'converge': {
+      const result: number[] = [];
+      let lo = 0;
+      let hi = ascending.length - 1;
+      while (lo <= hi) {
+        result.push(ascending[lo]);
+        if (hi > lo) result.push(ascending[hi]);
+        lo += 1;
+        hi -= 1;
+      }
+      return result;
+    }
+    case 'random':
+    case 'up':
+    default:
+      return ascending;
+  }
+}
+
+/**
+ * Generates 0, 1, or 2 notes for a single arpeggiator step based on pattern & feel:
+ * - steady: clean rhythmic stream with beat-1 velocity accents
+ * - bouncy: syncopated French House / funk groove with tasteful rests
+ * - legato: lush overlapping harp / string sustain
+ * - ratchet: energetic double-hit bursts on every 4th step
+ */
+export function generateArpStepNotes(
+  stepIndex: number,
+  stepBeat: number,
+  gridBeats: number,
+  pool: number[],
+  settings: ArpSettings,
+  maxSectionBeats?: number,
+): Omit<MidiNote, 'id'>[] {
+  if (pool.length === 0) return [];
+
+  // Bouncy feel skips steps 3 and 6 of every 8-step cycle for syncopated groove
+  if (settings.feel === 'bouncy' && (stepIndex % 8 === 3 || stepIndex % 8 === 6)) {
+    return [];
+  }
+
+  const pickMidi = (idx: number) =>
+    settings.pattern === 'random'
+      ? pool[Math.floor(Math.random() * pool.length)]
+      : pool[idx % pool.length];
+
+  const isAccent = stepIndex % 4 === 0;
+  const clampDur = (dur: number) =>
+    maxSectionBeats !== undefined
+      ? Math.max(0.06, Math.min(dur, maxSectionBeats - stepBeat))
+      : Math.max(0.06, dur);
+
+  if (settings.feel === 'ratchet' && stepIndex % 4 === 3) {
+    const half = Math.max(0.06, gridBeats / 2);
+    const midiA = pickMidi(stepIndex);
+    const midiB = pickMidi(stepIndex + 1);
+    const notes: Omit<MidiNote, 'id'>[] = [
+      {
+        midi: midiA,
+        startBeat: stepBeat,
+        durationBeats: clampDur(half * 0.9),
+        velocity: 0.72,
+      },
+    ];
+    if (maxSectionBeats === undefined || stepBeat + half < maxSectionBeats) {
+      notes.push({
+        midi: midiB,
+        startBeat: stepBeat + half,
+        durationBeats: clampDur(half * 0.9),
+        velocity: 0.88,
+      });
+    }
+    return notes;
+  }
+
+  const midi = pickMidi(stepIndex);
+  if (settings.feel === 'legato') {
+    return [
+      {
+        midi,
+        startBeat: stepBeat,
+        durationBeats: clampDur(gridBeats * 1.85),
+        velocity: isAccent ? 0.8 : 0.68,
+      },
+    ];
+  }
+
+  if (settings.feel === 'bouncy') {
+    return [
+      {
+        midi,
+        startBeat: stepBeat,
+        durationBeats: clampDur(gridBeats * 0.72),
+        velocity: isAccent ? 0.88 : 0.74,
+      },
+    ];
+  }
+
+  // Steady
+  return [
+    {
+      midi,
+      startBeat: stepBeat,
+      durationBeats: clampDur(gridBeats * 0.9),
+      velocity: isAccent ? 0.86 : 0.73,
+    },
+  ];
+}
+
+/**
+ * 1-Click Fancy Arpeggiator generator across all bars of a section,
+ * following each bar's chord, grid snap, pattern, octave sweep, and feel.
+ */
+export function generateSectionArpNotes(
+  chords: ChordEvent[],
+  bars: number,
+  timeSignature: TimeSignature,
+  gridBeats: QuantizeGrid,
+  settings: ArpSettings,
+  baseOctave = 4,
+): MidiNote[] {
+  const beatsPerBar = getBeatsPerBar(timeSignature);
+  const totalBeats = bars * beatsPerBar;
+  const stepsPerBar = Math.max(1, Math.round(beatsPerBar / gridBeats));
+  const result: MidiNote[] = [];
+
+  for (let bar = 0; bar < bars; bar++) {
+    const chord = chords[bar] ?? chords[0];
+    const pool = buildArpPool(chord, baseOctave, settings.octaves, settings.pattern);
+    for (let step = 0; step < stepsPerBar; step++) {
+      const stepBeat = Number((bar * beatsPerBar + step * gridBeats).toFixed(4));
+      if (stepBeat >= totalBeats) break;
+      const stepNotes = generateArpStepNotes(step, stepBeat, gridBeats, pool, settings, totalBeats);
+      for (const n of stepNotes) {
+        result.push({ ...n, id: createNoteId('arp') });
+      }
+    }
+  }
+
+  return result;
 }

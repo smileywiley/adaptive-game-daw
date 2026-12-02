@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  ArpSettings,
   ChordEvent,
   DawProject,
   DrawingTool,
@@ -22,6 +23,7 @@ import { createBlankProject, createDefaultProject, MOOD_PRESETS } from '../prese
 import {
   createNoteId,
   findScaleDegree,
+  generateSectionArpNotes,
   generateStemPatternForChords,
   getBeatsPerBar,
   getScaleChordOptions,
@@ -103,6 +105,7 @@ interface DawState {
   quantizeGrid: QuantizeGrid;
   scaleLock: boolean;
   foldToScale: boolean;
+  arpSettings: ArpSettings;
   autoRemapOnKeyChange: boolean;
   qwertyOctave: number; // Base octave for QWERTY input (default 4)
   selectedNoteIds: string[];
@@ -188,6 +191,7 @@ interface DawState {
   setQuantizeGrid: (grid: QuantizeGrid) => void;
   setScaleLock: (locked: boolean) => void;
   setFoldToScale: (fold: boolean) => void;
+  setArpSettings: (patch: Partial<ArpSettings>) => void;
   setQwertyOctave: (oct: number) => void;
 
   // Transport
@@ -203,6 +207,7 @@ interface DawState {
   // Chords & Beginner helpers
   setBarChord: (bar: number, chord: Omit<ChordEvent, 'bar'>) => void;
   autoFillStemFromChords: (stemId: StemId, style?: GrooveStyle) => void;
+  fillSectionWithArp: (stemId: StemId, baseOctave?: number) => void;
   clearStemNotes: (stemId: StemId) => void;
   duplicateNotes: (stemId: StemId, noteIds: string[]) => void;
   copyBarToAllBars: (stemId: StemId, sourceBar?: number) => void;
@@ -288,6 +293,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   quantizeGrid: 0.25,
   scaleLock: true,
   foldToScale: false,
+  arpSettings: { pattern: 'up_down', octaves: 2, feel: 'steady' },
   autoRemapOnKeyChange: true,
   qwertyOctave: 4,
   selectedNoteIds: [],
@@ -747,6 +753,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   setQuantizeGrid: (quantizeGrid) => set({ quantizeGrid }),
   setScaleLock: (scaleLock) => set({ scaleLock }),
   setFoldToScale: (foldToScale) => set({ foldToScale }),
+  setArpSettings: (patch) =>
+    set((state) => ({ arpSettings: { ...state.arpSettings, ...patch } })),
   setQwertyOctave: (oct) => set({ qwertyOctave: Math.max(2, Math.min(6, oct)) }),
 
   togglePlay: async () => {
@@ -854,6 +862,37 @@ export const useDawStore = create<DawState>((set, get) => ({
         sec.root,
         sec.scaleId,
         style,
+      );
+      return {
+        ...sec,
+        stems: {
+          ...sec.stems,
+          [stemId]: { ...sec.stems[stemId], notes: generated },
+        },
+      };
+    });
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: [],
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  fillSectionWithArp: (stemId, baseOctave) => {
+    const { project: prev, quantizeGrid, arpSettings } = get();
+    const defaultOct = stemId === '03_Bass' ? 2 : stemId === '01_Ambient_Pad' ? 3 : 4;
+    const oct = baseOctave ?? defaultOct;
+    const nextProject = updateActiveSection(prev, (sec) => {
+      if (sec.stems[stemId].isDrum) return sec;
+      const generated = generateSectionArpNotes(
+        sec.chords,
+        sec.bars,
+        prev.timeSignature,
+        quantizeGrid,
+        arpSettings,
+        oct,
       );
       return {
         ...sec,

@@ -50,6 +50,15 @@ export type InstrumentPresetId = BuiltInInstrumentPresetId | `custom:${string}`;
 
 export type DrawingTool = 'pen' | 'arp' | 'select' | 'erase';
 
+export type ArpPattern = 'up' | 'down' | 'up_down' | 'converge' | 'random';
+export type ArpFeel = 'steady' | 'bouncy' | 'legato' | 'ratchet';
+
+export interface ArpSettings {
+  pattern: ArpPattern;
+  octaves: 1 | 2 | 3;
+  feel: ArpFeel;
+}
+
 export type QuantizeGrid = 1 | 0.5 | 0.25; // Quarter, Eighth, Sixteenth (in beats)
 
 export interface ChordEvent {

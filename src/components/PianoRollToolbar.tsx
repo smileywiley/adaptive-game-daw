@@ -11,7 +11,22 @@ import {
   X,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
-import { DrawingTool, QuantizeGrid } from '../types/daw';
+import { ArpFeel, ArpPattern, DrawingTool, QuantizeGrid } from '../types/daw';
+
+const ARP_PATTERNS: { id: ArpPattern; label: string; hint: string }[] = [
+  { id: 'up', label: 'Up', hint: 'Classic ascending chord arpeggio (R → 3 → 5)' },
+  { id: 'down', label: 'Down', hint: 'Cascading descending arpeggio (5 → 3 → R)' },
+  { id: 'up_down', label: 'Up-Down', hint: 'Hypnotic pendulum bounce (Stranger Things / Zelda vibe)' },
+  { id: 'converge', label: 'Converge', hint: 'Alternates low & high notes inward (dramatic electro/cyberpunk)' },
+  { id: 'random', label: 'Random', hint: 'Sparkly unpredictable chord tones' },
+];
+
+const ARP_FEELS: { id: ArpFeel; label: string; hint: string }[] = [
+  { id: 'steady', label: 'Steady', hint: 'Clean rhythmic stream with beat-1 accents' },
+  { id: 'bouncy', label: 'Bouncy', hint: 'Syncopated French House / funk groove with tasteful rests' },
+  { id: 'legato', label: 'Harp Legato', hint: 'Lush overlapping sustain for harps, strings & dreamy pads' },
+  { id: 'ratchet', label: 'Ratchet', hint: 'Rapid double-hit bursts on every 4th step (synthwave / electro)' },
+];
 
 export const PianoRollToolbar: React.FC = () => {
   const tool = useDawStore((s) => s.tool);
@@ -19,6 +34,7 @@ export const PianoRollToolbar: React.FC = () => {
   const scaleLock = useDawStore((s) => s.scaleLock);
   const scaleLockFlashCount = useDawStore((s) => s.scaleLockFlashCount);
   const foldToScale = useDawStore((s) => s.foldToScale);
+  const arpSettings = useDawStore((s) => s.arpSettings);
   const activeStemId = useDawStore((s) => s.activeStemId);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStem = section.stems[activeStemId];
@@ -37,10 +53,12 @@ export const PianoRollToolbar: React.FC = () => {
   const setQuantizeGrid = useDawStore((s) => s.setQuantizeGrid);
   const setScaleLock = useDawStore((s) => s.setScaleLock);
   const setFoldToScale = useDawStore((s) => s.setFoldToScale);
+  const setArpSettings = useDawStore((s) => s.setArpSettings);
   const setSelectedNoteIds = useDawStore((s) => s.setSelectedNoteIds);
   const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
   const duplicateNotes = useDawStore((s) => s.duplicateNotes);
   const copyBarToAllBars = useDawStore((s) => s.copyBarToAllBars);
+  const fillSectionWithArp = useDawStore((s) => s.fillSectionWithArp);
 
   const tools: { id: DrawingTool; label: string; icon: React.ReactNode; hint: string }[] = [
     {
@@ -235,6 +253,83 @@ export const PianoRollToolbar: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Contextual Fancy Arpeggiator Controls (shown only when Arp Brush is active) */}
+      {tool === 'arp' && !activeStem.isDrum && (
+        <div className="w-full pt-1.5 mt-1 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              <Sparkles className="w-3 h-3" />
+              Arp Pattern
+            </span>
+
+            {/* Direction Pattern */}
+            <div className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded p-0.5">
+              {ARP_PATTERNS.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => setArpSettings({ pattern: p.id })}
+                  title={p.hint}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition ${
+                    arpSettings.pattern === p.id
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-500/50'
+                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Octave Sweep */}
+            <div
+              className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded p-0.5"
+              title="How many octaves the arpeggio sweeps across"
+            >
+              {([1, 2, 3] as const).map((oct) => (
+                <button
+                  key={oct}
+                  onClick={() => setArpSettings({ octaves: oct })}
+                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] cursor-pointer transition ${
+                    arpSettings.octaves === oct
+                      ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/50'
+                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  }`}
+                >
+                  {oct} Oct
+                </button>
+              ))}
+            </div>
+
+            {/* Rhythmic Feel */}
+            <div className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded p-0.5">
+              {ARP_FEELS.map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setArpSettings({ feel: f.id })}
+                  title={f.hint}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition ${
+                    arpSettings.feel === f.id
+                      ? 'bg-purple-500/25 text-purple-200 border border-purple-500/50'
+                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={() => fillSectionWithArp(activeStemId)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-semibold text-[11px] cursor-pointer transition"
+            title="Auto-paint all bars of this stem using the current Arp Pattern, Octaves, Feel & Grid Snap"
+          >
+            <Sparkles className="w-3 h-3" />
+            Fill All Bars
+          </button>
+        </div>
+      )}
     </div>
   );
 };
