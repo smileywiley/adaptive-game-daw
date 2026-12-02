@@ -636,10 +636,29 @@ export const useDawStore = create<DawState>((set, get) => ({
   },
 
   createBlankSong: () => {
-    const nextProject = createBlankProject();
+    const currentSection = get().getActiveSection();
+    const blank = createBlankProject();
+    const nextProject: DawProject = {
+      ...blank,
+      sections: blank.sections.map((sec) => {
+        const preservedStems = { ...sec.stems };
+        for (const stemId of STEM_ORDER) {
+          const prevStem = currentSection?.stems[stemId];
+          if (!prevStem) continue;
+          preservedStems[stemId] = {
+            ...sec.stems[stemId],
+            instrumentId: prevStem.instrumentId,
+            volumeDb: prevStem.volumeDb,
+            tone: prevStem.tone ? { ...prevStem.tone } : undefined,
+          };
+        }
+        return { ...sec, stems: preservedStems };
+      }),
+    };
     saveProjectToStorage(nextProject);
     set((state) => ({
       project: nextProject,
+      selectedNoteIds: [],
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
       presetModalOpen: false,
     }));
