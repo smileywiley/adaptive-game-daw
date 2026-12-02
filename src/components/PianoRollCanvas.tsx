@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDawStore } from '../store/useDawStore';
 import { audioEngine } from '../audio/audioEngine';
 import {
+  buildArpPool,
+  generateArpStepNotes,
   getBeatsPerBar,
-  getChordMidiVoicing,
   getNoteRole,
   getScaleMidiNotes,
   getScaleStepDelta,
@@ -87,6 +88,7 @@ export const PianoRollCanvas: React.FC = () => {
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
   const scaleLock = useDawStore((s) => s.scaleLock);
   const foldToScale = useDawStore((s) => s.foldToScale);
+  const arpSettings = useDawStore((s) => s.arpSettings);
   const activeLiveMidis = useDawStore((s) => s.activeLiveMidis);
   const highlightedLegendTier = useDawStore((s) => s.highlightedLegendTier);
   const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
@@ -954,12 +956,18 @@ export const PianoRollCanvas: React.FC = () => {
     if (tool === 'arp' && !activeStem.isDrum) {
       const chord = section.chords[bar];
       const baseOctave = Math.max(2, Math.min(5, Math.floor(pos.rawMidi / 12) - 1));
-      const voicing = chord ? getChordMidiVoicing(chord, baseOctave) : [pos.rawMidi];
-      const noteMidi = voicing[0];
-      addNotes(activeStemId, [
-        { midi: noteMidi, startBeat: snappedBeat, durationBeats: quantizeGrid, velocity: 0.8 },
-      ]);
-      void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, noteMidi, 0.18, 0.8);
+      const pool = buildArpPool(chord, baseOctave, arpSettings.octaves, arpSettings.pattern, pos.rawMidi);
+      const stepNotes = generateArpStepNotes(0, snappedBeat, quantizeGrid, pool, arpSettings, totalBeats);
+      if (stepNotes.length > 0) {
+        addNotes(activeStemId, stepNotes);
+        void audioEngine.auditionNote(
+          activeStem.id,
+          activeStem.instrumentId,
+          stepNotes[0].midi,
+          0.18,
+          stepNotes[0].velocity,
+        );
+      }
       dragRef.current = { type: 'arp', lastStepBeat: snappedBeat, arpIndex: 1 };
       return;
     }
@@ -1196,13 +1204,25 @@ export const PianoRollCanvas: React.FC = () => {
         const bar = Math.min(section.bars - 1, Math.floor(snappedBeat / beatsPerBar));
         const chord = section.chords[bar];
         const baseOctave = Math.max(2, Math.min(5, Math.floor(pos.rawMidi / 12) - 1));
-        const voicing = chord ? getChordMidiVoicing(chord, baseOctave) : [pos.rawMidi];
-        const arpPool = [...voicing, voicing[0] + 12];
-        const noteMidi = arpPool[drag.arpIndex % arpPool.length];
-        addNotes(activeStemId, [
-          { midi: noteMidi, startBeat: snappedBeat, durationBeats: quantizeGrid, velocity: 0.78 },
-        ]);
-        void audioEngine.auditionNote(activeStem.id, activeStem.instrumentId, noteMidi, 0.14, 0.75);
+        const pool = buildArpPool(chord, baseOctave, arpSettings.octaves, arpSettings.pattern, pos.rawMidi);
+        const stepNotes = generateArpStepNotes(
+          drag.arpIndex,
+          snappedBeat,
+          quantizeGrid,
+          pool,
+          arpSettings,
+          totalBeats,
+        );
+        if (stepNotes.length > 0) {
+          addNotes(activeStemId, stepNotes);
+          void audioEngine.auditionNote(
+            activeStem.id,
+            activeStem.instrumentId,
+            stepNotes[0].midi,
+            0.14,
+            stepNotes[0].velocity,
+          );
+        }
         drag.lastStepBeat = snappedBeat;
         drag.arpIndex += 1;
       }
