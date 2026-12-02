@@ -1,6 +1,6 @@
 import * as Tone from 'tone';
 import JSZip from 'jszip';
-import { InstrumentPresetId, StemId } from '../types/daw';
+import { InstrumentPresetId, StemId, StemToneSettings } from '../types/daw';
 import { midiToNoteName } from '../theory/musicTheory';
 import { parseSfz } from './sfzParser';
 import { parseSf2Buffer, Sf2PresetInfo } from './sf2Parser';
@@ -240,11 +240,16 @@ export function createCustomSamplerVoice(
   destination: Tone.ToneAudioNode,
 ): SynthVoiceWrapper {
   const output = new Tone.Volume(0).connect(destination);
+  const hallReverb = new Tone.Freeverb({
+    roomSize: 0.84,
+    dampening: 2400,
+    wet: 0,
+  }).connect(output);
   const sampler = new Tone.Sampler({
     urls: entry.sampleUrls,
     attack: entry.attackSec,
     release: entry.releaseSec,
-  }).connect(output);
+  }).connect(hallReverb);
 
   return {
     presetId,
@@ -262,6 +267,13 @@ export function createCustomSamplerVoice(
       if (!sampler.loaded) return;
       sampler.triggerRelease(midiToNoteName(midi), time);
     },
+    setTone: (tone?: StemToneSettings) => {
+      if (!entry.isDrum) {
+        sampler.attack = tone?.attackSec ?? entry.attackSec;
+        sampler.release = tone?.releaseSec ?? entry.releaseSec;
+      }
+      hallReverb.wet.value = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+    },
     releaseAll: () => {
       try {
         sampler.releaseAll();
@@ -272,6 +284,7 @@ export function createCustomSamplerVoice(
     dispose: () => {
       try {
         sampler.dispose();
+        hallReverb.dispose();
         output.dispose();
       } catch {
         // ignore

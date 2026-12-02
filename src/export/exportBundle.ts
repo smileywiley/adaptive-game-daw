@@ -54,6 +54,7 @@ async function renderStemToWav(
     transport.bpm.value = project.bpm;
     const limiter = new Tone.Limiter(-1).toDestination();
     const voice = createInstrumentVoice(stem.instrumentId, limiter);
+    voice.setTone?.(stem.tone);
     voice.output.volume.value = stem.volumeDb;
 
     const passes = isOneShot ? 1 : 2;
