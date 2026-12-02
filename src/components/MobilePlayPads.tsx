@@ -304,7 +304,7 @@ export const MobilePlayPads: React.FC = () => {
                   >
                     <div className="text-xs font-bold text-cyan-300">{chord.romanNumeral}</div>
                     <div className="text-[11px] font-mono text-zinc-200">
-                      {formatChordName(chord.root, chord.quality)}
+                      {formatChordName(chord)}
                     </div>
                   </button>
                 );
