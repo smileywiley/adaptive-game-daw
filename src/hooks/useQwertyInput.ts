@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useDawStore } from '../store/useDawStore';
 import { audioEngine } from '../audio/audioEngine';
+import { NoteRepeatHandle, startNoteRepeat } from '../audio/noteRepeat';
 import {
   getBeatsPerBar,
   getChordMidiVoicing,
@@ -29,6 +30,7 @@ interface HeldKeyEntry {
   stemId: StemId;
   midis: number[];
   recorded?: RecordedKeyMeta;
+  repeatHandle?: NoteRepeatHandle;
 }
 
 export function useQwertyInput(): void {
@@ -121,11 +123,17 @@ export function useQwertyInput(): void {
         const chord = chords[idx % chords.length];
         if (!chord) return;
         const midis = getChordMidiVoicing(chord, Math.max(3, state.qwertyOctave - 1));
-        const recorded = recordNotesIfArmed(midis, 0.72, false);
-        heldKeyToNotes.current.set(key, { stemId: stem.id, midis, recorded });
-        for (const m of midis) {
-          void audioEngine.noteOn(stem.id, stem.instrumentId, m, 0.72);
-          state.addLiveMidi(m);
+        if (state.noteRepeatEnabled) {
+          const repeatHandle = startNoteRepeat(stem.id, stem.instrumentId, midis, 0.72, false);
+          heldKeyToNotes.current.set(key, { stemId: stem.id, midis, repeatHandle });
+          for (const m of midis) state.addLiveMidi(m);
+        } else {
+          const recorded = recordNotesIfArmed(midis, 0.72, false);
+          heldKeyToNotes.current.set(key, { stemId: stem.id, midis, recorded });
+          for (const m of midis) {
+            void audioEngine.noteOn(stem.id, stem.instrumentId, m, 0.72);
+            state.addLiveMidi(m);
+          }
         }
         state.markAudioUnlocked();
         return;
@@ -137,11 +145,16 @@ export function useQwertyInput(): void {
         if (drumIdx !== -1 && drumIdx < DRUM_LANES.length) {
           // Reverse so A = Kick, S = Snare, D = Clap, etc.
           const lane = DRUM_LANES[DRUM_LANES.length - 1 - drumIdx];
-          heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [lane.midi] });
-          void audioEngine.noteOn(stem.id, stem.instrumentId, lane.midi, 0.9);
+          if (state.noteRepeatEnabled) {
+            const repeatHandle = startNoteRepeat(stem.id, stem.instrumentId, [lane.midi], 0.9, true);
+            heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [lane.midi], repeatHandle });
+          } else {
+            heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [lane.midi] });
+            void audioEngine.noteOn(stem.id, stem.instrumentId, lane.midi, 0.9);
+            recordNotesIfArmed([lane.midi], 0.9, true);
+          }
           state.addLiveMidi(lane.midi);
           state.markAudioUnlocked();
-          recordNotesIfArmed([lane.midi], 0.9, true);
         }
         return;
       }
@@ -179,9 +192,14 @@ export function useQwertyInput(): void {
       }
 
       if (resolvedMidi !== null) {
-        const recorded = recordNotesIfArmed([resolvedMidi], 0.85, false);
-        heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [resolvedMidi], recorded });
-        void audioEngine.noteOn(stem.id, stem.instrumentId, resolvedMidi, 0.85);
+        if (state.noteRepeatEnabled) {
+          const repeatHandle = startNoteRepeat(stem.id, stem.instrumentId, [resolvedMidi], 0.85, false);
+          heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [resolvedMidi], repeatHandle });
+        } else {
+          const recorded = recordNotesIfArmed([resolvedMidi], 0.85, false);
+          heldKeyToNotes.current.set(key, { stemId: stem.id, midis: [resolvedMidi], recorded });
+          void audioEngine.noteOn(stem.id, stem.instrumentId, resolvedMidi, 0.85);
+        }
         state.addLiveMidi(resolvedMidi);
         state.markAudioUnlocked();
       }
@@ -192,9 +210,12 @@ export function useQwertyInput(): void {
       const entry = heldKeyToNotes.current.get(key);
       if (!entry) return;
       heldKeyToNotes.current.delete(key);
+      entry.repeatHandle?.stop();
       const state = useDawStore.getState();
       for (const m of entry.midis) {
-        audioEngine.noteOff(entry.stemId, m);
+        if (!entry.repeatHandle) {
+          audioEngine.noteOff(entry.stemId, m);
+        }
         state.removeLiveMidi(m);
       }
       finalizeRecordedSustain(entry);
@@ -203,8 +224,11 @@ export function useQwertyInput(): void {
     const handleBlur = () => {
       const state = useDawStore.getState();
       for (const entry of heldKeyToNotes.current.values()) {
+        entry.repeatHandle?.stop();
         for (const m of entry.midis) {
-          audioEngine.noteOff(entry.stemId, m);
+          if (!entry.repeatHandle) {
+            audioEngine.noteOff(entry.stemId, m);
+          }
           state.removeLiveMidi(m);
         }
         finalizeRecordedSustain(entry);
@@ -216,6 +240,10 @@ export function useQwertyInput(): void {
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
     return () => {
+      for (const entry of heldKeyToNotes.current.values()) {
+        entry.repeatHandle?.stop();
+      }
+      heldKeyToNotes.current.clear();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);

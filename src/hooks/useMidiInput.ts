@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { WebMidi, Input, NoteMessageEvent } from 'webmidi';
 import { useDawStore } from '../store/useDawStore';
 import { audioEngine } from '../audio/audioEngine';
+import { NoteRepeatHandle, startNoteRepeat } from '../audio/noteRepeat';
 import { getBeatsPerBar, mapMidiKeyWithScaleLock } from '../theory/musicTheory';
 import { StemId } from '../types/daw';
 
@@ -9,11 +10,12 @@ import { StemId } from '../types/daw';
  * Mini USB MIDI Keyboard integration via WebMidi.js.
  * - Auto-detects plugged-in 25/32/49-key USB MIDI keyboards (hot-plug aware).
  * - When Scale-Lock is ON, maps white keys directly to active scale degrees so every key sounds in-key.
- * - Supports velocity-sensitive live audition and real-time quantized recording when armed.
+ * - Supports velocity-sensitive live audition, Note Repeat, and real-time quantized recording when armed.
  */
 interface ActiveHardwareNote {
   stemId: StemId;
   midi: number;
+  repeatHandle?: NoteRepeatHandle;
   recorded?: {
     noteId: string;
     startBeat: number;
@@ -59,6 +61,27 @@ export function useMidiInput(): void {
             ? mapMidiKeyWithScaleLock(rawMidi, section.root, section.scaleId, 3)
             : rawMidi;
 
+        // Clean up any prior repeat timer on the same key
+        activeHardwareNotes.current.get(rawMidi)?.repeatHandle?.stop();
+
+        if (state.noteRepeatEnabled) {
+          const repeatHandle = startNoteRepeat(
+            stem.id,
+            stem.instrumentId,
+            [resolvedMidi],
+            velocity,
+            stem.isDrum,
+          );
+          activeHardwareNotes.current.set(rawMidi, {
+            stemId: stem.id,
+            midi: resolvedMidi,
+            repeatHandle,
+          });
+          state.addLiveMidi(resolvedMidi);
+          state.markAudioUnlocked();
+          return;
+        }
+
         let recorded: ActiveHardwareNote['recorded'];
         if (state.isPlaying && state.isRecording) {
           const totalBeats = section.bars * getBeatsPerBar(state.project.timeSignature);
@@ -97,8 +120,11 @@ export function useMidiInput(): void {
         const entry = activeHardwareNotes.current.get(rawMidi);
         if (!entry) return;
         activeHardwareNotes.current.delete(rawMidi);
+        entry.repeatHandle?.stop();
         const state = useDawStore.getState();
-        audioEngine.noteOff(entry.stemId, entry.midi);
+        if (!entry.repeatHandle) {
+          audioEngine.noteOff(entry.stemId, entry.midi);
+        }
         state.removeLiveMidi(entry.midi);
 
         if (entry.recorded) {
@@ -146,6 +172,10 @@ export function useMidiInput(): void {
 
     return () => {
       mounted = false;
+      for (const entry of activeHardwareNotes.current.values()) {
+        entry.repeatHandle?.stop();
+      }
+      activeHardwareNotes.current.clear();
       if (WebMidi.enabled) {
         for (const input of WebMidi.inputs) {
           input.removeListener('noteon');

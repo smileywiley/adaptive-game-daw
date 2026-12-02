@@ -8,6 +8,7 @@ import {
   GrooveStyle,
   InstrumentPresetId,
   MidiNote,
+  NoteRepeatRate,
   PitchClass,
   QuantizeGrid,
   ScaleId,
@@ -107,6 +108,8 @@ interface DawState {
   scaleLock: boolean;
   foldToScale: boolean;
   arpSettings: ArpSettings;
+  noteRepeatEnabled: boolean;
+  noteRepeatRate: NoteRepeatRate;
   autoRemapOnKeyChange: boolean;
   qwertyOctave: number; // Base octave for QWERTY input (default 4)
   selectedNoteIds: string[];
@@ -193,6 +196,8 @@ interface DawState {
   setScaleLock: (locked: boolean) => void;
   setFoldToScale: (fold: boolean) => void;
   setArpSettings: (patch: Partial<ArpSettings>) => void;
+  setNoteRepeatEnabled: (enabled: boolean) => void;
+  setNoteRepeatRate: (rate: NoteRepeatRate) => void;
   setQwertyOctave: (oct: number) => void;
 
   // Transport
@@ -211,6 +216,7 @@ interface DawState {
   fillSectionWithArp: (stemId: StemId, baseOctave?: number) => void;
   clearStemNotes: (stemId: StemId) => void;
   duplicateNotes: (stemId: StemId, noteIds: string[]) => void;
+  chopNotes: (stemId: StemId, noteIds: string[] | null, sliceBeats: number) => void;
   copyBarToAllBars: (stemId: StemId, sourceBar?: number) => void;
   snapOffKeyNotes: (stemId: StemId) => void;
 
@@ -300,6 +306,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   scaleLock: true,
   foldToScale: false,
   arpSettings: { pattern: 'up_down', octaves: 2, feel: 'steady' },
+  noteRepeatEnabled: false,
+  noteRepeatRate: 0.25,
   autoRemapOnKeyChange: true,
   qwertyOctave: 4,
   selectedNoteIds: [],
@@ -780,6 +788,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   setFoldToScale: (foldToScale) => set({ foldToScale }),
   setArpSettings: (patch) =>
     set((state) => ({ arpSettings: { ...state.arpSettings, ...patch } })),
+  setNoteRepeatEnabled: (noteRepeatEnabled) => set({ noteRepeatEnabled }),
+  setNoteRepeatRate: (noteRepeatRate) => set({ noteRepeatRate }),
   setQwertyOctave: (oct) => set({ qwertyOctave: Math.max(2, Math.min(6, oct)) }),
 
   togglePlay: async () => {
@@ -949,6 +959,89 @@ export const useDawStore = create<DawState>((set, get) => ({
     set((state) => ({
       project: nextProject,
       selectedNoteIds: [],
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  chopNotes: (stemId, noteIds, sliceBeats) => {
+    const prev = get().project;
+    const sec = get().getActiveSection();
+    const stem = sec.stems[stemId];
+    if (!stem || stem.notes.length === 0) return;
+
+    const targetSet = noteIds && noteIds.length > 0 ? new Set(noteIds) : null;
+    const step = Math.max(0.125, sliceBeats);
+    let didChop = false;
+    const newSelectedIds: string[] = [];
+    const nextNotes: MidiNote[] = [];
+
+    for (const note of stem.notes) {
+      if (targetSet && !targetSet.has(note.id)) {
+        nextNotes.push(note);
+        continue;
+      }
+
+      if (note.durationBeats > step + 0.01) {
+        // Slice long note into rhythmic grid chunks
+        didChop = true;
+        let offset = 0;
+        while (offset < note.durationBeats - 0.01) {
+          const pieceDur = Math.min(step, note.durationBeats - offset);
+          if (pieceDur < 0.05) break;
+          const id = createNoteId('chp');
+          nextNotes.push({
+            id,
+            midi: note.midi,
+            startBeat: Number((note.startBeat + offset).toFixed(4)),
+            durationBeats: Number(pieceDur.toFixed(4)),
+            velocity: note.velocity,
+          });
+          if (targetSet) newSelectedIds.push(id);
+          offset += step;
+        }
+      } else if (note.durationBeats >= 0.25) {
+        // Already <= grid step: halve it cleanly (down to 1/32 = 0.125 beats)
+        didChop = true;
+        const half = Number((note.durationBeats / 2).toFixed(4));
+        const idA = createNoteId('chp');
+        const idB = createNoteId('chp');
+        nextNotes.push(
+          {
+            id: idA,
+            midi: note.midi,
+            startBeat: note.startBeat,
+            durationBeats: half,
+            velocity: note.velocity,
+          },
+          {
+            id: idB,
+            midi: note.midi,
+            startBeat: Number((note.startBeat + half).toFixed(4)),
+            durationBeats: half,
+            velocity: note.velocity,
+          },
+        );
+        if (targetSet) newSelectedIds.push(idA, idB);
+      } else {
+        nextNotes.push(note);
+        if (targetSet) newSelectedIds.push(note.id);
+      }
+    }
+
+    if (!didChop) return;
+
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      stems: {
+        ...s.stems,
+        [stemId]: { ...s.stems[stemId], notes: nextNotes },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      selectedNoteIds: targetSet ? newSelectedIds : state.selectedNoteIds,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
     syncAudio(nextProject);

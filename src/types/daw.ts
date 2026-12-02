@@ -60,6 +60,7 @@ export interface ArpSettings {
 }
 
 export type QuantizeGrid = 1 | 0.5 | 0.25; // Quarter, Eighth, Sixteenth (in beats)
+export type NoteRepeatRate = 1 | 0.5 | 0.25 | 0.125; // Quarter, 8th, 16th, 32nd (in beats)
 
 export interface ChordEvent {
   bar: number; // 0-indexed bar number
