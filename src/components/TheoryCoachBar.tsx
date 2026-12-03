@@ -52,7 +52,7 @@ export const TheoryCoachBar: React.FC = () => {
   ];
 
   return (
-    <div className="px-3 py-1.5 bg-zinc-950/90 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] select-none">
+    <div className="hidden md:flex px-3 py-1.5 bg-zinc-950/90 border-b border-zinc-800/80 flex-wrap items-center justify-between gap-2 text-[11px] select-none">
       <div className="flex items-center gap-2 min-w-0 flex-wrap">
         <button
           onClick={() => openHelpModal('theory')}

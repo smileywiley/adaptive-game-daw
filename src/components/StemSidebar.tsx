@@ -79,7 +79,7 @@ export const StemSidebar: React.FC = () => {
   const acousticInstruments = INSTRUMENT_PRESETS.filter((i) => i.bank === 'Acoustic / Plucked');
 
   return (
-    <aside className="w-64 shrink-0 studio-panel border-r flex flex-col overflow-y-auto select-none">
+    <aside className="w-full md:w-64 shrink-0 studio-panel md:border-r flex flex-col overflow-y-auto select-none">
       <div className="px-3 py-2 border-b border-zinc-800/80 space-y-1.5">
         <div className="flex items-center justify-between">
           <div>

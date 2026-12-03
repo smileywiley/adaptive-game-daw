@@ -16,8 +16,11 @@ import {
 } from '../adaptive/adaptiveLogic';
 import { SimulationEvent, SimulationScenario, STEM_ORDER } from '../types/daw';
 
-export const GameSimulatorPanel: React.FC = () => {
-  const isOpen = useDawStore((s) => s.simulatorOpen);
+export const GameSimulatorPanel: React.FC<{ forceOpenMobile?: boolean }> = ({
+  forceOpenMobile = false,
+}) => {
+  const storeIsOpen = useDawStore((s) => s.simulatorOpen);
+  const isOpen = forceOpenMobile || storeIsOpen;
   const project = useDawStore((s) => s.project);
   const activeSection = useDawStore((s) => s.getActiveSection());
   const isPlaying = useDawStore((s) => s.isPlaying);
@@ -192,7 +195,7 @@ export const GameSimulatorPanel: React.FC = () => {
   };
 
   return (
-    <aside className="w-80 shrink-0 studio-panel border-l flex flex-col overflow-y-auto select-none">
+    <aside className="w-full md:w-80 shrink-0 studio-panel md:border-l flex flex-col overflow-y-auto select-none">
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-zinc-800 flex items-center justify-between">
         <div className="flex items-center gap-2">

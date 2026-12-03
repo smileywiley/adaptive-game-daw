@@ -41,7 +41,7 @@ export const InputDock: React.FC = () => {
   };
 
   return (
-    <footer className="studio-panel border-t px-3 py-2 flex flex-wrap items-center justify-between gap-3 select-none">
+    <footer className="hidden md:flex studio-panel border-t px-3 py-2 flex-wrap items-center justify-between gap-3 select-none">
       {/* Left: Input Status & Octave Control */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-1.5 text-xs text-zinc-300">

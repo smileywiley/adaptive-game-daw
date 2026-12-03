@@ -126,13 +126,15 @@ export interface SynthVoiceWrapper {
   dispose: () => void;
 }
 
+const IS_MOBILE_AUDIO =
+  typeof navigator !== 'undefined' &&
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
 function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.ToneAudioNode): SynthVoiceWrapper {
   const output = new Tone.Volume(0).connect(destination);
-  const hallReverb = new Tone.Freeverb({
-    roomSize: 0.78,
-    dampening: 2600,
-    wet: 0,
-  }).connect(output);
+  const preReverb = new Tone.Gain(1).connect(output);
+  let hallReverb: Tone.Freeverb | null = null;
+  let reverbConnected = false;
   const isIndustrial = presetId === 'industrial_drum_kit';
 
   const kick = new Tone.MembraneSynth({
@@ -140,21 +142,21 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
     octaves: isIndustrial ? 7 : 5,
     oscillator: { type: isIndustrial ? 'sine' : 'triangle' },
     envelope: { attack: 0.002, decay: isIndustrial ? 0.28 : 0.16, sustain: 0.01, release: 0.2 },
-  }).connect(hallReverb);
+  }).connect(preReverb);
 
-  const snareFilter = new Tone.Filter(isIndustrial ? 1800 : 2800, 'bandpass').connect(hallReverb);
+  const snareFilter = new Tone.Filter(isIndustrial ? 1800 : 2800, 'bandpass').connect(preReverb);
   const snare = new Tone.NoiseSynth({
     noise: { type: isIndustrial ? 'pink' : 'white' },
     envelope: { attack: 0.002, decay: isIndustrial ? 0.2 : 0.11, sustain: 0, release: 0.08 },
   }).connect(snareFilter);
 
-  const clapFilter = new Tone.Filter(2400, 'highpass').connect(hallReverb);
+  const clapFilter = new Tone.Filter(2400, 'highpass').connect(preReverb);
   const clap = new Tone.NoiseSynth({
     noise: { type: 'white' },
     envelope: { attack: 0.005, decay: 0.09, sustain: 0, release: 0.05 },
   }).connect(clapFilter);
 
-  const hatFilter = new Tone.Filter(7500, 'highpass').connect(hallReverb);
+  const hatFilter = new Tone.Filter(7500, 'highpass').connect(preReverb);
   const closedHat = new Tone.NoiseSynth({
     noise: { type: 'white' },
     envelope: { attack: 0.001, decay: 0.045, sustain: 0, release: 0.02 },
@@ -171,10 +173,10 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
     modulationIndex: 28,
     resonance: 3200,
     octaves: 1.2,
-  }).connect(hallReverb);
+  }).connect(preReverb);
   perc.volume.value = -10;
 
-  const crashFilter = new Tone.Filter(5200, 'highpass').connect(hallReverb);
+  const crashFilter = new Tone.Filter(5200, 'highpass').connect(preReverb);
   const crash = new Tone.NoiseSynth({
     noise: { type: 'white' },
     envelope: { attack: 0.005, decay: 0.65, sustain: 0, release: 0.3 },
@@ -209,7 +211,25 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
     triggerAttack: (midi, time, velocity) => triggerHit(midi, time, velocity),
     triggerRelease: () => {},
     setTone: (tone?: StemToneSettings) => {
-      hallReverb.wet.value = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+      const wet = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+      if (wet > 0.005) {
+        if (!hallReverb) {
+          hallReverb = new Tone.Freeverb({ roomSize: 0.78, dampening: 2600, wet });
+        } else {
+          hallReverb.wet.value = wet;
+        }
+        if (!reverbConnected) {
+          preReverb.disconnect();
+          preReverb.connect(hallReverb);
+          hallReverb.connect(output);
+          reverbConnected = true;
+        }
+      } else if (reverbConnected) {
+        preReverb.disconnect();
+        hallReverb?.disconnect();
+        preReverb.connect(output);
+        reverbConnected = false;
+      }
     },
     releaseAll: () => {},
     dispose: () => {
@@ -224,7 +244,8 @@ function createDrumKitWrapper(presetId: InstrumentPresetId, destination: Tone.To
       perc.dispose();
       crash.dispose();
       crashFilter.dispose();
-      hallReverb.dispose();
+      hallReverb?.dispose();
+      preReverb.dispose();
       output.dispose();
     },
   };
@@ -246,12 +267,10 @@ export function createInstrumentVoice(
   }
 
   const output = new Tone.Volume(0).connect(destination);
-  const hallReverb = new Tone.Freeverb({
-    roomSize: 0.84,
-    dampening: 2400,
-    wet: 0,
-  }).connect(output);
-  const disposables: Tone.ToneAudioNode[] = [output, hallReverb];
+  const preReverb = new Tone.Gain(1).connect(output);
+  let hallReverb: Tone.Freeverb | null = null;
+  let reverbConnected = false;
+  const disposables: Tone.ToneAudioNode[] = [output, preReverb];
   let synth: Tone.PolySynth;
   let defaultAttack = 0.01;
   let defaultRelease = 0.25;
@@ -260,7 +279,7 @@ export function createInstrumentVoice(
     case 'carpenter_pulse_bass': {
       defaultAttack = 0.005;
       defaultRelease = 0.12;
-      const filter = new Tone.Filter(950, 'lowpass').connect(hallReverb);
+      const filter = new Tone.Filter(950, 'lowpass').connect(preReverb);
       disposables.push(filter);
       synth = new Tone.PolySynth(Tone.MonoSynth, {
         oscillator: { type: 'sawtooth' },
@@ -281,11 +300,13 @@ export function createInstrumentVoice(
     case 'cyberpunk_reese_bass': {
       defaultAttack = 0.01;
       defaultRelease = 0.18;
-      const dist = new Tone.Distortion(0.42).connect(hallReverb);
+      const dist = new Tone.Distortion(0.42).connect(preReverb);
       const filter = new Tone.Filter(720, 'lowpass').connect(dist);
       disposables.push(dist, filter);
       synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: 'fatsawtooth', count: 3, spread: 24 },
+        oscillator: IS_MOBILE_AUDIO
+          ? { type: 'sawtooth' }
+          : { type: 'fatsawtooth', count: 3, spread: 24 },
         envelope: { attack: defaultAttack, decay: 0.25, sustain: 0.7, release: defaultRelease },
       }).connect(filter);
       break;
@@ -294,11 +315,13 @@ export function createInstrumentVoice(
     case 'dystopian_brass_lead': {
       defaultAttack = 0.06;
       defaultRelease = 0.35;
-      const chorus = new Tone.Chorus(2.5, 2.2, 0.35).connect(hallReverb).start();
+      const chorus = new Tone.Chorus(2.5, 2.2, 0.35).connect(preReverb).start();
       const filter = new Tone.Filter(2400, 'lowpass').connect(chorus);
       disposables.push(chorus, filter);
       synth = new Tone.PolySynth(Tone.MonoSynth, {
-        oscillator: { type: 'fatsawtooth', count: 2, spread: 16 },
+        oscillator: IS_MOBILE_AUDIO
+          ? { type: 'sawtooth' }
+          : { type: 'fatsawtooth', count: 2, spread: 16 },
         filter: { Q: 2, type: 'lowpass', rolloff: -12 },
         envelope: { attack: defaultAttack, decay: 0.3, sustain: 0.65, release: defaultRelease },
         filterEnvelope: {
@@ -316,7 +339,7 @@ export function createInstrumentVoice(
     case 'neon_arp_pluck': {
       defaultAttack = 0.004;
       defaultRelease = 0.28;
-      const delay = new Tone.PingPongDelay('8n.', 0.28).connect(hallReverb);
+      const delay = new Tone.PingPongDelay('8n.', 0.28).connect(preReverb);
       delay.wet.value = 0.26;
       const filter = new Tone.Filter(3400, 'lowpass').connect(delay);
       disposables.push(delay, filter);
@@ -330,13 +353,24 @@ export function createInstrumentVoice(
     case 'dark_analog_pad': {
       defaultAttack = 0.45;
       defaultRelease = 1.1;
-      const reverb = new Tone.Reverb({ decay: 3.4, wet: 0.45 }).connect(hallReverb);
-      const filter = new Tone.Filter(1450, 'lowpass').connect(reverb);
-      disposables.push(reverb, filter);
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: 'fatsawtooth', count: 3, spread: 28 },
-        envelope: { attack: defaultAttack, decay: 0.5, sustain: 0.72, release: defaultRelease },
-      }).connect(filter);
+      if (IS_MOBILE_AUDIO) {
+        // Lightweight warm chorus + lowpass on mobile (avoids heavy convolution reverb + 3x fatsawtooth underruns on chords)
+        const chorus = new Tone.Chorus(1.4, 2.8, 0.4).connect(preReverb).start();
+        const filter = new Tone.Filter(1350, 'lowpass').connect(chorus);
+        disposables.push(chorus, filter);
+        synth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'sawtooth' },
+          envelope: { attack: defaultAttack, decay: 0.5, sustain: 0.72, release: defaultRelease },
+        }).connect(filter);
+      } else {
+        const reverb = new Tone.Reverb({ decay: 3.4, wet: 0.45 }).connect(preReverb);
+        const filter = new Tone.Filter(1450, 'lowpass').connect(reverb);
+        disposables.push(reverb, filter);
+        synth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'fatsawtooth', count: 3, spread: 28 },
+          envelope: { attack: defaultAttack, decay: 0.5, sustain: 0.72, release: defaultRelease },
+        }).connect(filter);
+      }
       break;
     }
 
@@ -346,7 +380,7 @@ export function createInstrumentVoice(
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'square' },
         envelope: { attack: defaultAttack, decay: 0.15, sustain: 0.5, release: defaultRelease },
-      }).connect(hallReverb);
+      }).connect(preReverb);
       break;
     }
 
@@ -358,14 +392,14 @@ export function createInstrumentVoice(
         modulationIndex: 4.5,
         oscillator: { type: 'sine' },
         envelope: { attack: defaultAttack, decay: 0.2, sustain: 0.45, release: defaultRelease },
-      }).connect(hallReverb);
+      }).connect(preReverb);
       break;
     }
 
     case 'retro_rpg_strings': {
       defaultAttack = 0.25;
       defaultRelease = 0.6;
-      const filter = new Tone.Filter(2600, 'lowpass').connect(hallReverb);
+      const filter = new Tone.Filter(2600, 'lowpass').connect(preReverb);
       disposables.push(filter);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'sawtooth' },
@@ -377,7 +411,7 @@ export function createInstrumentVoice(
     case 'acoustic_guitar': {
       defaultAttack = 0.004;
       defaultRelease = 0.45;
-      const bodyFilter = new Tone.Filter(2100, 'lowpass').connect(hallReverb);
+      const bodyFilter = new Tone.Filter(2100, 'lowpass').connect(preReverb);
       disposables.push(bodyFilter);
       synth = new Tone.PolySynth(Tone.FMSynth, {
         harmonicity: 1,
@@ -392,7 +426,7 @@ export function createInstrumentVoice(
     case 'banjo_pluck': {
       defaultAttack = 0.002;
       defaultRelease = 0.16;
-      const twang = new Tone.Filter({ frequency: 1950, type: 'peaking', Q: 3.5, gain: 7 }).connect(hallReverb);
+      const twang = new Tone.Filter({ frequency: 1950, type: 'peaking', Q: 3.5, gain: 7 }).connect(preReverb);
       disposables.push(twang);
       synth = new Tone.PolySynth(Tone.FMSynth, {
         harmonicity: 3.0,
@@ -407,7 +441,7 @@ export function createInstrumentVoice(
     case 'ukulele_pluck': {
       defaultAttack = 0.003;
       defaultRelease = 0.22;
-      const bright = new Tone.Filter(3600, 'lowpass').connect(hallReverb);
+      const bright = new Tone.Filter(3600, 'lowpass').connect(preReverb);
       disposables.push(bright);
       synth = new Tone.PolySynth(Tone.Synth, {
         oscillator: { type: 'triangle4' },
@@ -420,7 +454,7 @@ export function createInstrumentVoice(
     default: {
       defaultAttack = 0.004;
       defaultRelease = 0.3;
-      const delay = new Tone.PingPongDelay('8n', 0.2).connect(hallReverb);
+      const delay = new Tone.PingPongDelay('8n', 0.2).connect(preReverb);
       delay.wet.value = 0.22;
       disposables.push(delay);
       synth = new Tone.PolySynth(Tone.Synth, {
@@ -431,7 +465,8 @@ export function createInstrumentVoice(
     }
   }
 
-  synth.maxPolyphony = 12;
+  synth.maxPolyphony = IS_MOBILE_AUDIO ? 8 : 12;
+  synth.volume.value = -4; // Headroom so 3–4 note chords stay clean without clipping
   disposables.push(synth);
 
   return {
@@ -458,10 +493,33 @@ export function createInstrumentVoice(
       } catch {
         // ignore if synth voice options reject partial update
       }
-      hallReverb.wet.value = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+      const wet = Math.max(0, Math.min(0.85, tone?.reverbWet ?? 0));
+      if (wet > 0.005) {
+        if (!hallReverb) {
+          hallReverb = new Tone.Freeverb({ roomSize: 0.84, dampening: 2400, wet });
+        } else {
+          hallReverb.wet.value = wet;
+        }
+        if (!reverbConnected) {
+          preReverb.disconnect();
+          preReverb.connect(hallReverb);
+          hallReverb.connect(output);
+          reverbConnected = true;
+        }
+      } else if (reverbConnected) {
+        preReverb.disconnect();
+        hallReverb?.disconnect();
+        preReverb.connect(output);
+        reverbConnected = false;
+      }
     },
     releaseAll: () => synth.releaseAll(),
     dispose: () => {
+      try {
+        hallReverb?.dispose();
+      } catch {
+        // ignore
+      }
       for (const node of disposables) {
         try {
           node.dispose();

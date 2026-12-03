@@ -113,9 +113,9 @@ export const PianoRollToolbar: React.FC = () => {
   const stepMode = !activeStem.isDrum && scaleLock ? 'scale' : 'semitone';
 
   return (
-    <div className="px-3 py-1.5 bg-zinc-900/90 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 select-none">
+    <div className="px-2 md:px-3 py-1.5 bg-zinc-900/90 border-b border-zinc-800 flex flex-nowrap md:flex-wrap items-center justify-between gap-2 overflow-x-auto select-none">
       {/* Drawing Tools */}
-      <div className="flex items-center gap-1 flex-wrap">
+      <div className="flex items-center gap-1 flex-nowrap md:flex-wrap shrink-0">
         {tools.map((t) => {
           const disabled = t.id === 'arp' && activeStem.isDrum;
           return (
@@ -228,7 +228,7 @@ export const PianoRollToolbar: React.FC = () => {
       </div>
 
       {/* Right: Note Repeat + Grid Snap + Beginner Guardrails */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex items-center gap-2 flex-nowrap md:flex-wrap shrink-0">
         {/* Live Hold Note Repeat (MPC / Arturia style) */}
         <div className="flex items-center gap-1">
           <button

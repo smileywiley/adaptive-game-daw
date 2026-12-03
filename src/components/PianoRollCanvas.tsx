@@ -775,39 +775,97 @@ export const PianoRollCanvas: React.FC = () => {
   const isGutterKeyLockedOut = (midi: number): boolean =>
     !activeStem.isDrum && scaleLock && !isPitchInScale(midi, section.root, section.scaleId);
 
-  const gutterRepeatRef = useRef<NoteRepeatHandle | null>(null);
+  type GutterRecordedMeta = {
+    noteId: string;
+    startBeat: number;
+    startTimeMs: number;
+    bpm: number;
+    grid: number;
+    totalBeats: number;
+  };
 
-  useEffect(() => {
-    return () => {
-      gutterRepeatRef.current?.stop();
-      gutterRepeatRef.current = null;
-    };
-  }, []);
+  interface ActiveGutterPointer {
+    stemId: typeof activeStemId;
+    midi: number | null;
+    lastHoveredMidi: number;
+    repeatHandle?: NoteRepeatHandle;
+    recorded?: GutterRecordedMeta;
+  }
 
-  const startGutterNote = (midi: number) => {
-    gutterRepeatRef.current?.stop();
-    gutterRepeatRef.current = null;
+  const activeGutterPointersRef = useRef<Map<number, ActiveGutterPointer>>(new Map());
+
+  const stopGutterPointer = (pointerId: number, keepEntry = false) => {
+    const entry = activeGutterPointersRef.current.get(pointerId);
+    if (!entry) return;
+    if (!keepEntry) {
+      activeGutterPointersRef.current.delete(pointerId);
+    }
+    entry.repeatHandle?.stop();
+
+    if (entry.midi !== null) {
+      const releasedMidi = entry.midi;
+      entry.midi = null;
+      const stillHeldByOther = Array.from(activeGutterPointersRef.current.values()).some(
+        (other) => other.stemId === entry.stemId && other.midi === releasedMidi,
+      );
+      if (!stillHeldByOther) {
+        if (!entry.repeatHandle) {
+          audioEngine.noteOff(entry.stemId, releasedMidi);
+        }
+        removeLiveMidi(releasedMidi);
+      }
+    }
+
+    if (entry.recorded) {
+      const { noteId, startBeat, startTimeMs, bpm, grid, totalBeats: maxBeats } = entry.recorded;
+      const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
+      const quantizedDur = Math.round(heldBeats / grid) * grid;
+      const finalDur = Math.max(grid, Math.min(maxBeats - startBeat, quantizedDur));
+      if (finalDur > grid) {
+        updateNote(entry.stemId, noteId, { durationBeats: finalDur }, true);
+      }
+      entry.recorded = undefined;
+    }
+  };
+
+  const startGutterPointer = (pointerId: number, midi: number) => {
+    if (activeGutterPointersRef.current.has(pointerId)) {
+      stopGutterPointer(pointerId, true);
+    }
 
     if (isGutterKeyLockedOut(midi)) {
+      // Keep pointerId tracked during drag so glissando resumes on the next in-scale key
+      activeGutterPointersRef.current.set(pointerId, {
+        stemId: activeStem.id,
+        midi: null,
+        lastHoveredMidi: midi,
+      });
       triggerScaleLockFlash();
-      return undefined;
+      return;
     }
 
     if (useDawStore.getState().noteRepeatEnabled) {
-      gutterRepeatRef.current = startNoteRepeat(
+      const repeatHandle = startNoteRepeat(
         activeStem.id,
         activeStem.instrumentId,
         [midi],
         0.85,
         activeStem.isDrum,
       );
+      activeGutterPointersRef.current.set(pointerId, {
+        stemId: activeStem.id,
+        midi,
+        lastHoveredMidi: midi,
+        repeatHandle,
+      });
       addLiveMidi(midi);
-      return undefined;
+      return;
     }
 
     void audioEngine.noteOn(activeStem.id, activeStem.instrumentId, midi, 0.85);
     addLiveMidi(midi);
 
+    let recorded: GutterRecordedMeta | undefined;
     if (isPlaying && isRecording) {
       const rawBeat = audioEngine.getCurrentBeat();
       const quantized = Math.round(rawBeat / quantizeGrid) * quantizeGrid;
@@ -821,7 +879,7 @@ export const PianoRollCanvas: React.FC = () => {
         },
       ]);
       if (!activeStem.isDrum && createdIds[0]) {
-        return {
+        recorded = {
           noteId: createdIds[0],
           startBeat,
           startTimeMs: performance.now(),
@@ -831,51 +889,59 @@ export const PianoRollCanvas: React.FC = () => {
         };
       }
     }
-    return undefined;
+
+    activeGutterPointersRef.current.set(pointerId, {
+      stemId: activeStem.id,
+      midi,
+      lastHoveredMidi: midi,
+      recorded,
+    });
   };
 
-  const stopGutterNote = (
-    midi: number,
-    recorded?: {
-      noteId: string;
-      startBeat: number;
-      startTimeMs: number;
-      bpm: number;
-      grid: number;
-      totalBeats: number;
-    },
-  ) => {
-    if (gutterRepeatRef.current) {
-      gutterRepeatRef.current.stop();
-      gutterRepeatRef.current = null;
-      removeLiveMidi(midi);
-      return;
-    }
-    if (isGutterKeyLockedOut(midi) && !recorded) return;
-    audioEngine.noteOff(activeStem.id, midi);
-    removeLiveMidi(midi);
-
-    if (recorded) {
-      const { noteId, startBeat, startTimeMs, bpm, grid, totalBeats: maxBeats } = recorded;
-      const heldBeats = ((performance.now() - startTimeMs) / 1000) * (bpm / 60);
-      const quantizedDur = Math.round(heldBeats / grid) * grid;
-      const finalDur = Math.max(grid, Math.min(maxBeats - startBeat, quantizedDur));
-      if (finalDur > grid) {
-        updateNote(activeStemId, noteId, { durationBeats: finalDur }, true);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const suppressLongPress = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    const onWindowPointerEnd = (e: PointerEvent) => {
+      if (activeGutterPointersRef.current.has(e.pointerId)) {
+        stopGutterPointer(e.pointerId);
+        renderCanvas();
       }
-    }
-  };
+    };
+    const releaseAllGutter = () => {
+      for (const pid of Array.from(activeGutterPointersRef.current.keys())) {
+        stopGutterPointer(pid);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.hidden) releaseAllGutter();
+    };
+
+    canvas?.addEventListener('touchstart', suppressLongPress, { passive: false });
+    window.addEventListener('pointerup', onWindowPointerEnd);
+    window.addEventListener('pointercancel', onWindowPointerEnd);
+    window.addEventListener('blur', releaseAllGutter);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      canvas?.removeEventListener('touchstart', suppressLongPress);
+      window.removeEventListener('pointerup', onWindowPointerEnd);
+      window.removeEventListener('pointercancel', onWindowPointerEnd);
+      window.removeEventListener('blur', releaseAllGutter);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      releaseAllGutter();
+    };
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pos = clientToGrid(e.clientX, e.clientY);
     if (!pos) return;
     markAudioUnlocked();
 
-    // Left gutter click/drag: sustain pitch / drum hit, glissando, and live-record if armed
+    // Left gutter click/drag: multi-touch sustain / drum hit, glissando, and live-record if armed
     if (pos.inGutter) {
       const clickedMidi = resolveGutterMidi(pos);
-      const recorded = startGutterNote(clickedMidi);
-      dragRef.current = { type: 'gutter', lastMidi: clickedMidi, recorded };
+      startGutterPointer(e.pointerId, clickedMidi);
       renderCanvas();
       return;
     }
@@ -1078,20 +1144,19 @@ export const PianoRollCanvas: React.FC = () => {
       }
     }
 
-    const drag = dragRef.current;
-    if (!drag) {
-      if (needsRedraw && !isPlaying) renderCanvas();
+    const activeGutter = activeGutterPointersRef.current.get(e.pointerId);
+    if (activeGutter) {
+      const nextMidi = resolveGutterMidi(pos);
+      if (nextMidi !== activeGutter.lastHoveredMidi) {
+        startGutterPointer(e.pointerId, nextMidi);
+        renderCanvas();
+      }
       return;
     }
 
-    if (drag.type === 'gutter') {
-      const nextMidi = resolveGutterMidi(pos);
-      if (nextMidi !== drag.lastMidi) {
-        stopGutterNote(drag.lastMidi, drag.recorded);
-        drag.lastMidi = nextMidi;
-        drag.recorded = startGutterNote(nextMidi);
-        renderCanvas();
-      }
+    const drag = dragRef.current;
+    if (!drag) {
+      if (needsRedraw && !isPlaying) renderCanvas();
       return;
     }
 
@@ -1277,7 +1342,12 @@ export const PianoRollCanvas: React.FC = () => {
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e && activeGutterPointersRef.current.has(e.pointerId)) {
+      stopGutterPointer(e.pointerId);
+      renderCanvas();
+      return;
+    }
     const drag = dragRef.current;
     if (drag?.type === 'draw') {
       const startBeat = Math.min(drag.startBeat, drag.endBeat);
@@ -1299,8 +1369,6 @@ export const PianoRollCanvas: React.FC = () => {
       } else if (drag.deleteOnClick) {
         removeNote(activeStemId, drag.anchorId);
       }
-    } else if (drag?.type === 'gutter') {
-      stopGutterNote(drag.lastMidi, drag.recorded);
     } else if (drag?.type === 'resize' && drag.didMutate) {
       commitProjectChanges();
     }
@@ -1308,9 +1376,11 @@ export const PianoRollCanvas: React.FC = () => {
     renderCanvas();
   };
 
-  const handlePointerLeave = () => {
+  const handlePointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
     hoverMidiRef.current = null;
-    handlePointerUp();
+    if (e.pointerType !== 'touch') {
+      handlePointerUp(e);
+    }
   };
 
   const rulerDragRef = useRef(false);
@@ -1405,13 +1475,14 @@ export const PianoRollCanvas: React.FC = () => {
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onPointerLeave={handlePointerLeave}
             onContextMenu={(e) => e.preventDefault()}
             style={{
               width: viewport.width,
               height: viewport.height,
             }}
-            className="sticky top-0 left-0 block cursor-crosshair touch-none"
+            className="sticky top-0 left-0 block cursor-crosshair touch-pad"
           />
         </div>
       </div>

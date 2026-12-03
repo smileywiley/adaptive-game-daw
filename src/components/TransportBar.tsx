@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Circle,
   Download,
@@ -9,6 +9,7 @@ import {
   Music2,
   Pause,
   Play,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Timer,
@@ -17,6 +18,7 @@ import {
   Usb,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import { NOTE_NAMES, SCALES } from '../theory/musicTheory';
@@ -63,6 +65,7 @@ export const TransportBar: React.FC = () => {
   const importProjectJson = useDawStore((s) => s.importProjectJson);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleExportJson = () => {
     const json = exportProjectJson();
@@ -87,40 +90,263 @@ export const TransportBar: React.FC = () => {
   };
 
   const scaleInfo = SCALES[section.scaleId];
+  const isBetaBuild =
+    typeof window !== 'undefined' && window.location.pathname.includes('/beta/');
 
   return (
-    <header className="studio-panel border-b px-3 py-2 flex flex-wrap items-center justify-between gap-2 select-none">
-      {/* Left: Brand & Quick-Start Mood Presets */}
-      <div className="flex items-center gap-2.5">
-        <div className="flex items-center gap-2 pr-2 border-r border-zinc-800">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500 to-rose-600 flex items-center justify-center shadow-lg shadow-amber-500/20">
-            <Music className="w-4 h-4 text-zinc-950" />
-          </div>
-          <div className="leading-tight">
-            <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-100">
-              <span>TheoryDAW</span>
-              {typeof window !== 'undefined' && window.location.pathname.includes('/beta/') && (
-                <span
-                  className="px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/60 text-[9px] font-mono font-bold uppercase tracking-wider text-purple-200"
-                  title="Experimental /beta/ preview build (uses isolated browser storage)"
-                >
-                  Beta
-                </span>
-              )}
-            </div>
-            <div className="text-[10px] text-zinc-400">Adaptive Game Studio</div>
-          </div>
+    <header className="studio-panel border-b select-none">
+      {/* Slim 1-Row Mobile Header (< md) */}
+      <div className="flex md:hidden items-center justify-between gap-1.5 px-2 py-1.5">
+        {/* Compact Play / Stop / Rec / Click */}
+        <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-md p-0.5">
+          <button
+            onClick={() => void togglePlay()}
+            className={`px-2.5 py-1.5 rounded flex items-center gap-1 text-xs font-semibold transition cursor-pointer ${
+              isPlaying ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-200'
+            }`}
+            aria-label="Play or Pause"
+          >
+            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={stopPlayback}
+            className="p-1.5 rounded text-zinc-400 active:text-zinc-100 cursor-pointer"
+            aria-label="Stop"
+          >
+            <Square className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={toggleRecord}
+            className={`p-1.5 rounded transition cursor-pointer ${
+              isRecording ? 'bg-rose-500/25 text-rose-400 animate-pulse' : 'text-zinc-400'
+            }`}
+            aria-label="Record"
+          >
+            <Circle className="w-3.5 h-3.5 fill-current" />
+          </button>
+          <button
+            onClick={toggleMetronome}
+            className={`p-1.5 rounded transition cursor-pointer ${
+              metronomeEnabled ? 'bg-amber-500/20 text-amber-300' : 'text-zinc-400'
+            }`}
+            aria-label="Metronome Click"
+          >
+            <Timer className="w-3.5 h-3.5" />
+          </button>
         </div>
 
+        {/* Song Preset Pill + Beta indicator */}
         <button
           onClick={() => setPresetModalOpen(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium transition cursor-pointer"
-          title="Load a 1-click Mood & Progression Starter Template"
+          className="flex-1 min-w-0 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-medium cursor-pointer"
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span className="max-w-[170px] truncate">{project.name}</span>
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{project.name}</span>
+          {isBetaBuild && (
+            <span className="px-1 py-0.2 rounded bg-purple-500/30 text-[9px] font-mono font-bold text-purple-200 shrink-0">
+              BETA
+            </span>
+          )}
         </button>
+
+        {/* Undo + Mobile Settings Drawer Toggle */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={undo}
+            disabled={undoCount === 0}
+            className="p-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 disabled:opacity-35 cursor-pointer"
+            aria-label="Undo"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className={`p-1.5 rounded-md border transition cursor-pointer ${
+              mobileMenuOpen
+                ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+            }`}
+            aria-label="Song Settings & Tools"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <SlidersHorizontal className="w-4 h-4" />}
+          </button>
+        </div>
       </div>
+
+      {/* Mobile Count-In Banner */}
+      {countInBeat !== null && (
+        <div className="md:hidden px-3 py-1 bg-rose-500/20 border-t border-rose-500/40 text-center text-xs font-mono font-bold text-rose-200 animate-pulse">
+          Count-In: {countInBeat}
+        </div>
+      )}
+
+      {/* Collapsible Mobile Song Settings Drawer (< md) */}
+      {mobileMenuOpen && (
+        <div className="md:hidden px-3 py-2.5 border-t border-zinc-800 bg-zinc-950/95 space-y-2.5 text-xs">
+          {/* BPM / Time Sig / Bars */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[10px] uppercase text-zinc-400">BPM</span>
+            <input
+              type="number"
+              min={50}
+              max={220}
+              value={project.bpm}
+              onChange={(e) => setBpm(Number(e.target.value))}
+              className="w-14 bg-zinc-900 border border-zinc-700 rounded px-1.5 py-1 text-center font-mono text-amber-300"
+            />
+            <select
+              value={project.timeSignature}
+              onChange={(e) => setTimeSignature(e.target.value as TimeSignature)}
+              className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 font-mono text-zinc-200"
+            >
+              <option value="4/4">4/4</option>
+              <option value="3/4">3/4</option>
+              <option value="5/4">5/4</option>
+            </select>
+            <select
+              value={section.bars}
+              onChange={(e) => setSectionBars(Number(e.target.value))}
+              className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-200"
+            >
+              <option value={2}>2 Bars</option>
+              <option value={4}>4 Bars</option>
+              <option value={8}>8 Bars</option>
+              <option value={16}>16 Bars</option>
+            </select>
+          </div>
+
+          {/* Key & Scale */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] uppercase text-zinc-400 shrink-0">Key</span>
+            <select
+              value={section.root}
+              onChange={(e) => setKeyAndScale(Number(e.target.value) as PitchClass, section.scaleId)}
+              className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 font-semibold text-cyan-300"
+            >
+              {NOTE_NAMES.map((name, idx) => (
+                <option key={name} value={idx}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={section.scaleId}
+              onChange={(e) => setKeyAndScale(section.root, e.target.value as ScaleId)}
+              className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-200"
+            >
+              {Object.values(SCALES).map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.name} — {sc.vibe}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Master Volume */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleMasterMute}
+              className={masterMuted ? 'text-rose-400' : 'text-zinc-300'}
+            >
+              {masterMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <input
+              type="range"
+              min={-40}
+              max={4}
+              step={1}
+              value={masterMuted ? -40 : masterVolumeDb}
+              onChange={(e) => setMasterVolume(Number(e.target.value))}
+              className="flex-1 accent-amber-500"
+            />
+            <span className="font-mono text-[11px] text-zinc-400 w-10 text-right">
+              {masterMuted ? 'MUTE' : `${masterVolumeDb}dB`}
+            </span>
+          </div>
+
+          {/* Quick Studio Actions */}
+          <div className="grid grid-cols-3 gap-1.5 pt-1">
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setInstrumentModalOpen(true);
+              }}
+              className="flex items-center justify-center gap-1 py-2 rounded-md bg-zinc-900 border border-zinc-700 text-cyan-300 font-semibold cursor-pointer"
+            >
+              <Music2 className="w-3.5 h-3.5" />
+              .sf2/.sfz
+            </button>
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setExportModalOpen(true);
+              }}
+              className="flex items-center justify-center gap-1 py-2 rounded-md bg-amber-500/20 border border-amber-500/50 text-amber-200 font-semibold cursor-pointer"
+            >
+              <FileArchive className="w-3.5 h-3.5" />
+              Export
+            </button>
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openHelpModal('quickstart');
+              }}
+              className="flex items-center justify-center gap-1 py-2 rounded-md bg-zinc-900 border border-zinc-700 text-amber-300 font-semibold cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              Guide
+            </button>
+            <button
+              onClick={handleExportJson}
+              className="flex items-center justify-center gap-1 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Save
+            </button>
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center justify-center gap-1 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Load
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full Desktop Header (>= md) */}
+      <div className="hidden md:flex px-3 py-2 flex-wrap items-center justify-between gap-2">
+        {/* Left: Brand & Quick-Start Mood Presets */}
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 pr-2 border-r border-zinc-800">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500 to-rose-600 flex items-center justify-center shadow-lg shadow-amber-500/20">
+              <Music className="w-4 h-4 text-zinc-950" />
+            </div>
+            <div className="leading-tight">
+              <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-100">
+                <span>TheoryDAW</span>
+                {isBetaBuild && (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/60 text-[9px] font-mono font-bold uppercase tracking-wider text-purple-200"
+                    title="Experimental /beta/ preview build (uses isolated browser storage)"
+                  >
+                    Beta
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] text-zinc-400">Adaptive Game Studio</div>
+            </div>
+          </div>
+
+          <button
+            onClick={() => setPresetModalOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium transition cursor-pointer"
+            title="Load a 1-click Mood & Progression Starter Template"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="max-w-[170px] truncate">{project.name}</span>
+          </button>
+        </div>
 
       {/* Center: Transport + Tempo + Key/Scale */}
       <div className="flex flex-wrap items-center gap-2">
@@ -404,6 +630,7 @@ export const TransportBar: React.FC = () => {
           <HelpCircle className="w-3.5 h-3.5" />
           Guide
         </button>
+      </div>
       </div>
     </header>
   );
