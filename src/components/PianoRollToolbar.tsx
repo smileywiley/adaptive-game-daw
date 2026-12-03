@@ -204,17 +204,6 @@ export const PianoRollToolbar: React.FC = () => {
           )
         )}
 
-        {/* Break Up Long Notes (Chop to Grid Snap or Halve) */}
-        <button
-          disabled={activeStem.notes.length === 0}
-          onClick={() => chopNotes(activeStemId, targetIds, quantizeGrid)}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-300 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
-          title={`Break up ${shiftTargetLabel} into ${quantizeGrid === 1 ? '1/4' : quantizeGrid === 0.5 ? '1/8' : '1/16'} slices (or halve short notes)`}
-        >
-          <Scissors className="w-3 h-3" />
-          Chop
-        </button>
-
         {selectedNoteIds.length > 0 && (
           <button
             onClick={() => setSelectedNoteIds([])}
@@ -227,7 +216,7 @@ export const PianoRollToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* Right: Note Repeat + Grid Snap + Beginner Guardrails */}
+      {/* Right: Note Repeat + Grid/Snap & Chop + Beginner Guardrails */}
       <div className="flex items-center gap-2 flex-nowrap md:flex-wrap shrink-0">
         {/* Live Hold Note Repeat (MPC / Arturia style) */}
         <div className="flex items-center gap-1">
@@ -265,8 +254,12 @@ export const PianoRollToolbar: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-xs">
-          <span className="text-[10px] uppercase text-zinc-500 pr-1">Snap</span>
+        {/* Grid / Note Snap Size + Chop to Grid */}
+        <div
+          className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-xs"
+          title="Grid / Snap Size: controls note length when drawing, live recording snap, and Chop slice size"
+        >
+          <span className="text-[10px] uppercase text-zinc-500 pr-0.5">Snap</span>
           {grids.map((g) => (
             <button
               key={g.value}
@@ -276,10 +269,21 @@ export const PianoRollToolbar: React.FC = () => {
                   ? 'bg-zinc-700 text-zinc-100 font-semibold'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
+              title={`Snap & Chop size: ${g.label} note`}
             >
               {g.label}
             </button>
           ))}
+          <span className="text-zinc-800 px-0.5">|</span>
+          <button
+            disabled={activeStem.notes.length === 0}
+            onClick={() => chopNotes(activeStemId, targetIds, quantizeGrid)}
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-30 cursor-pointer transition"
+            title={`Break up ${shiftTargetLabel} into ${quantizeGrid === 1 ? '1/4' : quantizeGrid === 0.5 ? '1/8' : '1/16'} slices (or halve short notes)`}
+          >
+            <Scissors className="w-3 h-3" />
+            Chop
+          </button>
         </div>
 
         {!activeStem.isDrum && (
