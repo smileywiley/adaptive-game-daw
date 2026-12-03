@@ -786,27 +786,34 @@ export const PianoRollCanvas: React.FC = () => {
 
   interface ActiveGutterPointer {
     stemId: typeof activeStemId;
-    midi: number;
+    midi: number | null;
+    lastHoveredMidi: number;
     repeatHandle?: NoteRepeatHandle;
     recorded?: GutterRecordedMeta;
   }
 
   const activeGutterPointersRef = useRef<Map<number, ActiveGutterPointer>>(new Map());
 
-  const stopGutterPointer = (pointerId: number) => {
+  const stopGutterPointer = (pointerId: number, keepEntry = false) => {
     const entry = activeGutterPointersRef.current.get(pointerId);
     if (!entry) return;
-    activeGutterPointersRef.current.delete(pointerId);
+    if (!keepEntry) {
+      activeGutterPointersRef.current.delete(pointerId);
+    }
     entry.repeatHandle?.stop();
 
-    const stillHeldByOther = Array.from(activeGutterPointersRef.current.values()).some(
-      (other) => other.stemId === entry.stemId && other.midi === entry.midi,
-    );
-    if (!stillHeldByOther) {
-      if (!entry.repeatHandle) {
-        audioEngine.noteOff(entry.stemId, entry.midi);
+    if (entry.midi !== null) {
+      const releasedMidi = entry.midi;
+      entry.midi = null;
+      const stillHeldByOther = Array.from(activeGutterPointersRef.current.values()).some(
+        (other) => other.stemId === entry.stemId && other.midi === releasedMidi,
+      );
+      if (!stillHeldByOther) {
+        if (!entry.repeatHandle) {
+          audioEngine.noteOff(entry.stemId, releasedMidi);
+        }
+        removeLiveMidi(releasedMidi);
       }
-      removeLiveMidi(entry.midi);
     }
 
     if (entry.recorded) {
@@ -817,15 +824,22 @@ export const PianoRollCanvas: React.FC = () => {
       if (finalDur > grid) {
         updateNote(entry.stemId, noteId, { durationBeats: finalDur }, true);
       }
+      entry.recorded = undefined;
     }
   };
 
   const startGutterPointer = (pointerId: number, midi: number) => {
     if (activeGutterPointersRef.current.has(pointerId)) {
-      stopGutterPointer(pointerId);
+      stopGutterPointer(pointerId, true);
     }
 
     if (isGutterKeyLockedOut(midi)) {
+      // Keep pointerId tracked during drag so glissando resumes on the next in-scale key
+      activeGutterPointersRef.current.set(pointerId, {
+        stemId: activeStem.id,
+        midi: null,
+        lastHoveredMidi: midi,
+      });
       triggerScaleLockFlash();
       return;
     }
@@ -841,6 +855,7 @@ export const PianoRollCanvas: React.FC = () => {
       activeGutterPointersRef.current.set(pointerId, {
         stemId: activeStem.id,
         midi,
+        lastHoveredMidi: midi,
         repeatHandle,
       });
       addLiveMidi(midi);
@@ -878,6 +893,7 @@ export const PianoRollCanvas: React.FC = () => {
     activeGutterPointersRef.current.set(pointerId, {
       stemId: activeStem.id,
       midi,
+      lastHoveredMidi: midi,
       recorded,
     });
   };
@@ -1131,7 +1147,7 @@ export const PianoRollCanvas: React.FC = () => {
     const activeGutter = activeGutterPointersRef.current.get(e.pointerId);
     if (activeGutter) {
       const nextMidi = resolveGutterMidi(pos);
-      if (nextMidi !== activeGutter.midi) {
+      if (nextMidi !== activeGutter.lastHoveredMidi) {
         startGutterPointer(e.pointerId, nextMidi);
         renderCanvas();
       }
