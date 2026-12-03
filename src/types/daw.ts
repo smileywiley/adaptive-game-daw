@@ -19,12 +19,17 @@ export type GrooveStyle = 'balanced' | 'calm' | 'bouncy' | 'boss';
 
 export type NoteRole = 'root' | 'third' | 'fifth' | 'seventh' | 'scale' | 'outside';
 
-export type StemId =
+export type CoreStemId =
   | '01_Ambient_Pad'
   | '02_Rhythm_Pulse'
   | '03_Bass'
   | '04_Percussion'
   | '05_Lead_Melody';
+
+/** Built-in 5-stem ID or user-added custom stem ID (`custom_stem:...`). */
+export type StemId = CoreStemId | `custom_stem:${string}`;
+
+export type StemRole = 'pad' | 'pulse' | 'bass' | 'drums' | 'lead' | 'voices';
 
 export type BuiltInInstrumentPresetId =
   // Dark Analog & Cyberpunk Synth Bank
@@ -101,6 +106,8 @@ export interface StemTrack {
   intensityMin: number;
   intensityMax: number;
   isDrum: boolean;
+  /** Musical role used for Auto-Fill, Theory Coach & SoundFont matching on custom stems */
+  role?: StemRole;
   /** Optional per-stem smoothness / tone shaping (Attack, Release, Reverb). */
   tone?: StemToneSettings;
   notes: MidiNote[];
@@ -123,7 +130,7 @@ export interface SongSection {
   /** Auto-flow target after this section finishes: another section ID, '__stop__', or null/undefined to loop self */
   nextSectionId?: string | null;
   chords: ChordEvent[];
-  stems: Record<StemId, StemTrack>;
+  stems: Record<string, StemTrack>;
 }
 
 export interface SimulationEvent {
@@ -172,10 +179,32 @@ export const DRUM_LANES: DrumLane[] = [
   { midi: 36, name: 'Analog Kick', shortName: 'KCK', color: '#ef4444', hint: 'Anchor beat 1 & driving pulse' },
 ];
 
-export const STEM_ORDER: StemId[] = [
+export const STEM_ORDER: CoreStemId[] = [
   '01_Ambient_Pad',
   '02_Rhythm_Pulse',
   '03_Bass',
   '04_Percussion',
   '05_Lead_Melody',
 ];
+
+export function isCustomStemId(stemId: StemId): boolean {
+  return stemId.startsWith('custom_stem:');
+}
+
+export function getStemRole(stem: Pick<StemTrack, 'id' | 'isDrum' | 'role'>): StemRole {
+  if (stem.role) return stem.role;
+  if (stem.isDrum || stem.id === '04_Percussion') return 'drums';
+  if (stem.id === '01_Ambient_Pad') return 'pad';
+  if (stem.id === '02_Rhythm_Pulse') return 'pulse';
+  if (stem.id === '03_Bass') return 'bass';
+  return 'lead';
+}
+
+/** Returns all stem IDs present in a section: core 5 in canonical order + any custom stems. */
+export function getSectionStemIds(section: SongSection): StemId[] {
+  const core = STEM_ORDER.filter((id) => Boolean(section.stems[id]));
+  const extras = (Object.keys(section.stems) as StemId[]).filter(
+    (id) => !STEM_ORDER.includes(id as CoreStemId),
+  );
+  return [...core, ...extras];
+}

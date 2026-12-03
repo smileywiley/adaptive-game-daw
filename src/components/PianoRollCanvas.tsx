@@ -14,7 +14,7 @@ import {
   shiftMidiByScaleSteps,
   snapMidiToScale,
 } from '../theory/musicTheory';
-import { DRUM_LANES, MidiNote, STEM_ORDER } from '../types/daw';
+import { DRUM_LANES, getSectionStemIds, MidiNote } from '../types/daw';
 import { ChordTrack } from './ChordTrack';
 
 const KEY_GUTTER_WIDTH = 108;
@@ -343,7 +343,7 @@ export const PianoRollCanvas: React.FC = () => {
 
       // Ghost notes from other unmuted melodic stems (when editing a melodic stem)
       if (!activeStem.isDrum) {
-        for (const sid of STEM_ORDER) {
+        for (const sid of getSectionStemIds(section)) {
           if (sid === activeStemId) continue;
           const other = section.stems[sid];
           if (other.isDrum || other.muted) continue;

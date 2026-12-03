@@ -12,7 +12,7 @@ import {
   midiToNoteName,
   scaleDegreeToMidi,
 } from '../theory/musicTheory';
-import { DRUM_LANES, NoteRepeatRate, STEM_ORDER, StemId } from '../types/daw';
+import { DRUM_LANES, getSectionStemIds, NoteRepeatRate, StemId } from '../types/daw';
 
 const REPEAT_RATES: { value: NoteRepeatRate; label: string }[] = [
   { value: 1, label: '1/4' },
@@ -49,8 +49,9 @@ export const MobilePlayPads: React.FC = () => {
   const setNoteRepeatRate = useDawStore((s) => s.setNoteRepeatRate);
   const markAudioUnlocked = useDawStore((s) => s.markAudioUnlocked);
 
+  const stemIds = getSectionStemIds(section);
   const activeStem = section.stems[activeStemId];
-  const anySolo = STEM_ORDER.some((id) => section.stems[id].solo);
+  const anySolo = stemIds.some((id) => section.stems[id]?.solo);
   const isStemSilenced = anySolo ? !activeStem.solo : activeStem.muted;
   const chords = getScaleChordOptions(section.root, section.scaleId).slice(0, 6);
   const activeBarChord = section.chords[0];
@@ -193,7 +194,7 @@ export const MobilePlayPads: React.FC = () => {
     >
       {/* Stem Quick-Switcher Strip */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        {STEM_ORDER.map((stemId) => {
+        {stemIds.map((stemId) => {
           const st = section.stems[stemId];
           const isSelected = stemId === activeStemId;
           return (

@@ -1,7 +1,7 @@
 import * as Tone from 'tone';
 import JSZip from 'jszip';
 import { Midi } from '@tonejs/midi';
-import { DawProject, SongSection, STEM_ORDER, StemTrack } from '../types/daw';
+import { DawProject, getSectionStemIds, SongSection, StemTrack } from '../types/daw';
 import { getBeatsPerBar } from '../theory/musicTheory';
 import { createInstrumentVoice } from '../audio/synthBank';
 import { encodeAudioBufferToWav } from './wavEncoder';
@@ -89,7 +89,7 @@ export function buildSectionMidiBytes(project: DawProject, section: SongSection)
   midi.header.setTempo(project.bpm);
   const secPerBeat = 60 / project.bpm;
 
-  for (const stemId of STEM_ORDER) {
+  for (const stemId of getSectionStemIds(section)) {
     const stem = section.stems[stemId];
     if (!stem || stem.notes.length === 0) continue;
     const track = midi.addTrack();
@@ -130,17 +130,19 @@ export function buildAdaptiveManifest(project: DawProject) {
         useTransitionFill: Boolean(section.useTransitionFill),
         keepBeatPosition: Boolean(section.keepBeatPosition),
         nextSectionName: nextTarget,
-        stems: STEM_ORDER.filter((sid) => section.stems[sid].notes.length > 0).map((sid) => {
-          const stem = section.stems[sid];
-          return {
-            stemId: stem.id,
-            name: stem.name,
-            fileName: `${safeSec}_${stem.id}.wav`,
-            intensityMin: stem.intensityMin,
-            intensityMax: stem.intensityMax,
-            volumeDb: stem.volumeDb,
-          };
-        }),
+        stems: getSectionStemIds(section)
+          .filter((sid) => section.stems[sid]?.notes.length > 0)
+          .map((sid) => {
+            const stem = section.stems[sid];
+            return {
+              stemId: stem.id,
+              name: stem.name,
+              fileName: `${safeSec}_${sanitizeFileName(stem.id)}.wav`,
+              intensityMin: stem.intensityMin,
+              intensityMax: stem.intensityMax,
+              volumeDb: stem.volumeDb,
+            };
+          }),
       };
     }),
   };
@@ -161,7 +163,7 @@ export async function exportAdaptiveMusicZip(
   const stemsToRender: { section: SongSection; stem: StemTrack }[] = [];
   if (options.includeWavStems) {
     for (const section of project.sections) {
-      for (const sid of STEM_ORDER) {
+      for (const sid of getSectionStemIds(section)) {
         const stem = section.stems[sid];
         if (stem && stem.notes.length > 0 && !stem.muted) {
           stemsToRender.push({ section, stem });
@@ -176,7 +178,7 @@ export async function exportAdaptiveMusicZip(
   if (options.includeWavStems) {
     const audioFolder = zip.folder('AudioStems');
     for (const item of stemsToRender) {
-      const fileName = `${sanitizeFileName(item.section.name)}_${item.stem.id}.wav`;
+      const fileName = `${sanitizeFileName(item.section.name)}_${sanitizeFileName(item.stem.id)}.wav`;
       onProgress?.({
         current: completed,
         total: totalSteps,

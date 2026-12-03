@@ -7,9 +7,9 @@ import {
   getCadenceSuggestions,
   getChordMidiVoicing,
   getScaleChordOptions,
-  STEM_COACHING_TIPS,
+  getStemCoachingTip,
 } from '../theory/musicTheory';
-import { ChordQuality, GrooveStyle, STEM_ORDER } from '../types/daw';
+import { ChordQuality, getSectionStemIds, GrooveStyle } from '../types/daw';
 import { audioEngine } from '../audio/audioEngine';
 
 interface ChordTrackProps {
@@ -300,9 +300,10 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {STEM_ORDER.map((stemId) => {
+              {getSectionStemIds(section).map((stemId) => {
                 const stem = section.stems[stemId];
-                const coaching = STEM_COACHING_TIPS[stemId];
+                if (!stem) return null;
+                const coaching = getStemCoachingTip(stem);
                 const isSelectedStem = activeStemId === stemId;
                 return (
                   <button
@@ -320,7 +321,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
                       style={{ backgroundColor: stem.color }}
                     />
                     <Wand2 className="w-3 h-3 shrink-0" />
-                    {coaching.autoLabel}
+                    {stem.id.startsWith('custom_stem:') ? `Fill ${stem.shortLabel}` : coaching.autoLabel}
                   </button>
                 );
               })}

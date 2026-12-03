@@ -10,7 +10,7 @@ import {
   scaleDegreeToMidi,
 } from '../theory/musicTheory';
 import { audioEngine } from '../audio/audioEngine';
-import { DRUM_LANES, STEM_ORDER } from '../types/daw';
+import { DRUM_LANES, getSectionStemIds } from '../types/daw';
 
 export const InputDock: React.FC = () => {
   const section = useDawStore((s) => s.getActiveSection());
@@ -23,7 +23,7 @@ export const InputDock: React.FC = () => {
   const markAudioUnlocked = useDawStore((s) => s.markAudioUnlocked);
 
   const activeStem = section.stems[activeStemId];
-  const anySolo = STEM_ORDER.some((id) => section.stems[id].solo);
+  const anySolo = getSectionStemIds(section).some((id) => section.stems[id]?.solo);
   const isStemSilenced = anySolo ? !activeStem.solo : activeStem.muted;
   const chords = getScaleChordOptions(section.root, section.scaleId).slice(0, 8);
 

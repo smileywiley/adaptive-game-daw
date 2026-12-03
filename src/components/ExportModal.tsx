@@ -5,7 +5,7 @@ import {
   exportAdaptiveMusicZip,
   ExportProgress,
 } from '../export/exportBundle';
-import { STEM_ORDER } from '../types/daw';
+import { getSectionStemIds } from '../types/daw';
 
 export const ExportModal: React.FC = () => {
   const isOpen = useDawStore((s) => s.exportModalOpen);
@@ -25,7 +25,7 @@ export const ExportModal: React.FC = () => {
 
   const activeStemCount = project.sections.reduce(
     (sum, sec) =>
-      sum + STEM_ORDER.filter((sid) => sec.stems[sid].notes.length > 0 && !sec.stems[sid].muted).length,
+      sum + getSectionStemIds(sec).filter((sid) => sec.stems[sid]?.notes.length > 0 && !sec.stems[sid]?.muted).length,
     0,
   );
 

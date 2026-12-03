@@ -1,7 +1,8 @@
 import React from 'react';
 import { AlertTriangle, GraduationCap, HelpCircle, Sparkles } from 'lucide-react';
 import { LegendTier, useDawStore } from '../store/useDawStore';
-import { isPitchInScale, STEM_COACHING_TIPS } from '../theory/musicTheory';
+import { getStemCoachingTip, isPitchInScale } from '../theory/musicTheory';
+import { getStemRole } from '../types/daw';
 
 export const TheoryCoachBar: React.FC = () => {
   const activeStemId = useDawStore((s) => s.activeStemId);
@@ -12,16 +13,17 @@ export const TheoryCoachBar: React.FC = () => {
   const snapOffKeyNotes = useDawStore((s) => s.snapOffKeyNotes);
   const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
   const openHelpModal = useDawStore((s) => s.openHelpModal);
-  const coach = STEM_COACHING_TIPS[activeStemId];
+  const coach = getStemCoachingTip(activeStem);
 
   // Live Mix Health checks
   const offKeyCount = !activeStem.isDrum
     ? activeStem.notes.filter((n) => !isPitchInScale(n.midi, section.root, section.scaleId)).length
     : 0;
 
-  const bassHasNotes = section.stems['03_Bass'].notes.length > 0;
+  const bassHasNotes = (section.stems['03_Bass']?.notes.length ?? 0) > 0;
+  const activeRole = getStemRole(activeStem);
   const padMuddyWithBass =
-    activeStemId === '01_Ambient_Pad' &&
+    (activeRole === 'pad' || activeRole === 'voices') &&
     bassHasNotes &&
     activeStem.notes.some((n) => n.midi < 48);
 

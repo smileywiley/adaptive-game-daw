@@ -1,5 +1,6 @@
 import {
   ChordEvent,
+  CoreStemId,
   DawProject,
   InstrumentPresetId,
   PitchClass,
@@ -31,14 +32,14 @@ export interface MoodPresetDefinition {
   bars: number;
   progressionLabel: string;
   chords: ChordEvent[];
-  instruments: Record<StemId, InstrumentPresetId>;
+  instruments: Record<CoreStemId, InstrumentPresetId>;
   buildProject: () => DawProject;
 }
 
 function makeDefaultStems(
-  instruments: Record<StemId, InstrumentPresetId>,
+  instruments: Record<CoreStemId, InstrumentPresetId>,
   notesByStem: Partial<Record<StemId, StemTrack['notes']>>,
-): Record<StemId, StemTrack> {
+): Record<string, StemTrack> {
   return {
     '01_Ambient_Pad': {
       id: '01_Ambient_Pad',
@@ -250,7 +251,7 @@ function buildAdaptiveSuite(
   return [exploration, alert, combat, stinger];
 }
 
-const DARK_ANALOG_INSTRUMENTS: Record<StemId, InstrumentPresetId> = {
+const DARK_ANALOG_INSTRUMENTS: Record<CoreStemId, InstrumentPresetId> = {
   '01_Ambient_Pad': 'dark_analog_pad',
   '02_Rhythm_Pulse': 'neon_arp_pluck',
   '03_Bass': 'carpenter_pulse_bass',
@@ -258,7 +259,7 @@ const DARK_ANALOG_INSTRUMENTS: Record<StemId, InstrumentPresetId> = {
   '05_Lead_Melody': 'dystopian_brass_lead',
 };
 
-const CYBERPUNK_INSTRUMENTS: Record<StemId, InstrumentPresetId> = {
+const CYBERPUNK_INSTRUMENTS: Record<CoreStemId, InstrumentPresetId> = {
   '01_Ambient_Pad': 'dark_analog_pad',
   '02_Rhythm_Pulse': 'neon_arp_pluck',
   '03_Bass': 'cyberpunk_reese_bass',
@@ -266,7 +267,7 @@ const CYBERPUNK_INSTRUMENTS: Record<StemId, InstrumentPresetId> = {
   '05_Lead_Melody': 'dystopian_brass_lead',
 };
 
-const RETRO_INSTRUMENTS: Record<StemId, InstrumentPresetId> = {
+const RETRO_INSTRUMENTS: Record<CoreStemId, InstrumentPresetId> = {
   '01_Ambient_Pad': 'retro_rpg_strings',
   '02_Rhythm_Pulse': 'retro_harp_pluck',
   '03_Bass': 'retro_fm_bass',
