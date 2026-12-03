@@ -5,8 +5,11 @@ import {
   DawProject,
   DrawingTool,
   DRUM_LANES,
+  getSectionStemIds,
+  getStemRole,
   GrooveStyle,
   InstrumentPresetId,
+  isCustomStemId,
   MidiNote,
   NoteRepeatRate,
   PitchClass,
@@ -17,6 +20,7 @@ import {
   SongSection,
   STEM_ORDER,
   StemId,
+  StemRole,
   StemToneSettings,
   TimeSignature,
   TransitionQuantization,
@@ -237,6 +241,17 @@ interface DawState {
   setStemIntensityRange: (stemId: StemId, intensityMin: number, intensityMax?: number) => void;
   toggleStemMute: (stemId: StemId) => void;
   toggleStemSolo: (stemId: StemId) => void;
+  addCustomStem: (config: {
+    name: string;
+    shortLabel: string;
+    color: string;
+    role: StemRole;
+    isDrum: boolean;
+    instrumentId: InstrumentPresetId;
+    tone?: StemToneSettings;
+  }) => void;
+  removeCustomStem: (stemId: StemId) => void;
+  renameStem: (stemId: StemId, name: string) => void;
 
   // Notes
   addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[]) => string[];
@@ -384,8 +399,18 @@ export const useDawStore = create<DawState>((set, get) => ({
     audioEngine.cancelPendingTransition();
     audioEngine.setSequenceMode(false);
     const nextProject = { ...prev, activeSectionId: sectionId };
+    const nextSection = nextProject.sections.find((s) => s.id === sectionId) ?? nextProject.sections[0];
+    const currentStemId = get().activeStemId;
+    const nextActiveStemId: StemId = nextSection.stems[currentStemId]
+      ? currentStemId
+      : '05_Lead_Melody';
     saveProjectToStorage(nextProject);
-    set({ project: nextProject, selectedNoteIds: [], sequencePlayIndex: null });
+    set({
+      project: nextProject,
+      activeStemId: nextActiveStemId,
+      selectedNoteIds: [],
+      sequencePlayIndex: null,
+    });
     syncAudio(nextProject);
   },
 
@@ -398,13 +423,10 @@ export const useDawStore = create<DawState>((set, get) => ({
     while (newChords.length < bars) {
       newChords.push({ ...base.chords[0], bar: newChords.length });
     }
-    const emptyStems: SongSection['stems'] = {
-      '01_Ambient_Pad': { ...base.stems['01_Ambient_Pad'], notes: [] },
-      '02_Rhythm_Pulse': { ...base.stems['02_Rhythm_Pulse'], notes: [] },
-      '03_Bass': { ...base.stems['03_Bass'], notes: [] },
-      '04_Percussion': { ...base.stems['04_Percussion'], notes: [] },
-      '05_Lead_Melody': { ...base.stems['05_Lead_Melody'], notes: [] },
-    };
+    const emptyStems: SongSection['stems'] = {};
+    for (const sid of getSectionStemIds(base)) {
+      emptyStems[sid] = { ...base.stems[sid], notes: [] };
+    }
 
     const defaultNextSectionId =
       role === 'intro' ? base.id : role === 'outro' ? '__stop__' : null;
@@ -440,17 +462,13 @@ export const useDawStore = create<DawState>((set, get) => ({
     const prev = get().project;
     const base = get().getActiveSection();
     const id = `sec_${Date.now().toString(36)}`;
-    const cloneStem = (sid: StemId) => ({
-      ...base.stems[sid],
-      notes: base.stems[sid].notes.map((n) => ({ ...n, id: createNoteId('dup') })),
-    });
-    const clonedStems: SongSection['stems'] = {
-      '01_Ambient_Pad': cloneStem('01_Ambient_Pad'),
-      '02_Rhythm_Pulse': cloneStem('02_Rhythm_Pulse'),
-      '03_Bass': cloneStem('03_Bass'),
-      '04_Percussion': cloneStem('04_Percussion'),
-      '05_Lead_Melody': cloneStem('05_Lead_Melody'),
-    };
+    const clonedStems: SongSection['stems'] = {};
+    for (const sid of getSectionStemIds(base)) {
+      clonedStems[sid] = {
+        ...base.stems[sid],
+        notes: base.stems[sid].notes.map((n) => ({ ...n, id: createNoteId('dup') })),
+      };
+    }
 
     const clone: SongSection = {
       ...base,
@@ -636,9 +654,15 @@ export const useDawStore = create<DawState>((set, get) => ({
     const preset = MOOD_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     const nextProject = preset.buildProject();
+    const nextActiveSec =
+      nextProject.sections.find((s) => s.id === nextProject.activeSectionId) ??
+      nextProject.sections[0];
     saveProjectToStorage(nextProject);
     set((state) => ({
       project: nextProject,
+      activeStemId: nextActiveSec.stems[state.activeStemId]
+        ? state.activeStemId
+        : '05_Lead_Melody',
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
       presetModalOpen: false,
     }));
@@ -652,15 +676,24 @@ export const useDawStore = create<DawState>((set, get) => ({
       ...blank,
       sections: blank.sections.map((sec) => {
         const preservedStems = { ...sec.stems };
-        for (const stemId of STEM_ORDER) {
-          const prevStem = currentSection?.stems[stemId];
-          if (!prevStem) continue;
-          preservedStems[stemId] = {
-            ...sec.stems[stemId],
-            instrumentId: prevStem.instrumentId,
-            volumeDb: prevStem.volumeDb,
-            tone: prevStem.tone ? { ...prevStem.tone } : undefined,
-          };
+        if (currentSection) {
+          for (const stemId of getSectionStemIds(currentSection)) {
+            const prevStem = currentSection.stems[stemId];
+            if (!prevStem) continue;
+            const baseStem = sec.stems[stemId] ?? {
+              ...prevStem,
+              muted: false,
+              solo: false,
+              notes: [],
+            };
+            preservedStems[stemId] = {
+              ...baseStem,
+              instrumentId: prevStem.instrumentId,
+              volumeDb: prevStem.volumeDb,
+              tone: prevStem.tone ? { ...prevStem.tone } : undefined,
+              notes: [],
+            };
+          }
         }
         return { ...sec, stems: preservedStems };
       }),
@@ -684,9 +717,14 @@ export const useDawStore = create<DawState>((set, get) => ({
           error: 'Invalid project file: missing required sections, chords, or stems.',
         };
       }
+      const nextActiveSec =
+        parsed.sections.find((s) => s.id === parsed.activeSectionId) ?? parsed.sections[0];
       saveProjectToStorage(parsed);
       set((state) => ({
         project: parsed,
+        activeStemId: nextActiveSec.stems[state.activeStemId]
+          ? state.activeStemId
+          : '05_Lead_Melody',
         undoStack: [...state.undoStack.slice(-19), state.project.sections],
       }));
       syncAudio(parsed);
@@ -760,9 +798,9 @@ export const useDawStore = create<DawState>((set, get) => ({
 
       const nextStems = { ...sec.stems };
       if (autoRemapOnKeyChange) {
-        for (const sid of STEM_ORDER) {
+        for (const sid of getSectionStemIds(sec)) {
           const stem = sec.stems[sid];
-          if (!stem.isDrum) {
+          if (stem && !stem.isDrum) {
             nextStems[sid] = {
               ...stem,
               notes: remapNotesToScale(stem.notes, oldRoot, oldScaleId, newRoot, newScaleId),
@@ -891,6 +929,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   autoFillStemFromChords: (stemId, style = 'balanced') => {
     const prev = get().project;
     const nextProject = updateActiveSection(prev, (sec) => {
+      const stem = sec.stems[stemId];
+      if (!stem) return sec;
       const generated = generateStemPatternForChords(
         stemId,
         sec.chords,
@@ -899,12 +939,13 @@ export const useDawStore = create<DawState>((set, get) => ({
         sec.root,
         sec.scaleId,
         style,
+        getStemRole(stem),
       );
       return {
         ...sec,
         stems: {
           ...sec.stems,
-          [stemId]: { ...sec.stems[stemId], notes: generated },
+          [stemId]: { ...stem, notes: generated },
         },
       };
     });
@@ -919,10 +960,12 @@ export const useDawStore = create<DawState>((set, get) => ({
 
   fillSectionWithArp: (stemId, baseOctave) => {
     const { project: prev, quantizeGrid, arpSettings } = get();
-    const defaultOct = stemId === '03_Bass' ? 2 : stemId === '01_Ambient_Pad' ? 3 : 4;
-    const oct = baseOctave ?? defaultOct;
     const nextProject = updateActiveSection(prev, (sec) => {
-      if (sec.stems[stemId].isDrum) return sec;
+      const stem = sec.stems[stemId];
+      if (!stem || stem.isDrum) return sec;
+      const role = getStemRole(stem);
+      const defaultOct = role === 'bass' ? 2 : role === 'pad' || role === 'voices' ? 3 : 4;
+      const oct = baseOctave ?? defaultOct;
       const generated = generateSectionArpNotes(
         sec.chords,
         sec.bars,
@@ -1311,6 +1354,99 @@ export const useDawStore = create<DawState>((set, get) => ({
     syncMixer(nextProject);
   },
 
+  addCustomStem: (config) => {
+    const prev = get().project;
+    const baseSec = get().getActiveSection();
+    const existingCount = getSectionStemIds(baseSec).length;
+    const numPrefix = String(existingCount + 1).padStart(2, '0');
+    const slug = config.name
+      .trim()
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'Layer';
+    const stemId: StemId = `custom_stem:${numPrefix}_${slug}_${Date.now().toString(36).slice(-4)}`;
+
+    const nextProject: DawProject = {
+      ...prev,
+      sections: prev.sections.map((sec) => ({
+        ...sec,
+        stems: {
+          ...sec.stems,
+          [stemId]: {
+            id: stemId,
+            name: config.name.trim() || 'Custom Layer',
+            shortLabel: config.shortLabel.trim() || config.name.slice(0, 8),
+            color: config.color,
+            instrumentId: config.instrumentId,
+            volumeDb: config.isDrum ? -2 : -5,
+            muted: false,
+            solo: false,
+            intensityMin: 0,
+            intensityMax: 1,
+            isDrum: config.isDrum,
+            role: config.role,
+            tone: config.tone ? { ...config.tone } : undefined,
+            notes: [],
+          },
+        },
+      })),
+    };
+
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      activeStemId: stemId,
+      selectedNoteIds: [],
+      tool: config.isDrum && state.tool === 'arp' ? 'pen' : state.tool,
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  removeCustomStem: (stemId) => {
+    if (!isCustomStemId(stemId)) return;
+    const prev = get().project;
+    audioEngine.disposeStemVoice(stemId);
+    const nextProject: DawProject = {
+      ...prev,
+      sections: prev.sections.map((sec) => {
+        const nextStems = { ...sec.stems };
+        delete nextStems[stemId];
+        return { ...sec, stems: nextStems };
+      }),
+    };
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      activeStemId: state.activeStemId === stemId ? '05_Lead_Melody' : state.activeStemId,
+      selectedNoteIds: state.activeStemId === stemId ? [] : state.selectedNoteIds,
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  renameStem: (stemId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const prev = get().project;
+    const shortLabel = trimmed.length <= 10 ? trimmed : trimmed.slice(0, 9) + '…';
+    const nextProject: DawProject = {
+      ...prev,
+      sections: prev.sections.map((sec) => {
+        const target = sec.stems[stemId];
+        if (!target) return sec;
+        return {
+          ...sec,
+          stems: {
+            ...sec.stems,
+            [stemId]: { ...target, name: trimmed, shortLabel },
+          },
+        };
+      }),
+    };
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+  },
+
   addNotes: (stemId, newNotes) => {
     if (newNotes.length === 0) return [];
     const prev = get().project;
@@ -1495,13 +1631,20 @@ export const useDawStore = create<DawState>((set, get) => ({
   },
 
   undo: () => {
-    const { undoStack, project } = get();
+    const { undoStack, project, activeStemId } = get();
     if (undoStack.length === 0) return;
     const previousSections = undoStack[undoStack.length - 1];
     const nextProject = { ...project, sections: previousSections };
+    const nextActiveSec =
+      nextProject.sections.find((s) => s.id === nextProject.activeSectionId) ??
+      nextProject.sections[0];
+    const nextActiveStemId: StemId = nextActiveSec?.stems[activeStemId]
+      ? activeStemId
+      : '05_Lead_Melody';
     saveProjectToStorage(nextProject);
     set({
       project: nextProject,
+      activeStemId: nextActiveStemId,
       undoStack: undoStack.slice(0, -1),
     });
     syncAudio(nextProject);

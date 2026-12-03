@@ -3,6 +3,8 @@ import {
   ArpSettings,
   ChordEvent,
   ChordQuality,
+  CoreStemId,
+  getStemRole,
   GrooveStyle,
   MidiNote,
   NoteRole,
@@ -10,6 +12,8 @@ import {
   QuantizeGrid,
   ScaleId,
   StemId,
+  StemRole,
+  StemTrack,
   TensionLevel,
   TimeSignature,
 } from '../types/daw';
@@ -453,7 +457,7 @@ export function getCadenceSuggestions(root: PitchClass, scaleId: ScaleId): Chord
 /**
  * Beginner Coaching Tips per Stem so non-musicians know what musical role each track plays.
  */
-export const STEM_COACHING_TIPS: Record<StemId, { title: string; tip: string; autoLabel: string }> = {
+export const STEM_COACHING_TIPS: Record<CoreStemId, { title: string; tip: string; autoLabel: string }> = {
   '01_Ambient_Pad': {
     title: 'Atmosphere & Harmony',
     tip: 'Hold long Gold chord tones across each bar to glue the whole track together.',
@@ -481,6 +485,27 @@ export const STEM_COACHING_TIPS: Record<StemId, { title: string; tip: string; au
   },
 };
 
+export function getStemCoachingTip(
+  stem: Pick<StemTrack, 'id' | 'isDrum' | 'role'>,
+): { title: string; tip: string; autoLabel: string } {
+  const role = getStemRole(stem);
+  if (role === 'voices') {
+    return {
+      title: 'Vocals & Choir',
+      tip: 'Hold lush Gold chord tones or slow stepwise Teal harmonies with Smooth Bow / Hall Reverb!',
+      autoLabel: 'Fill Vocal Harmony',
+    };
+  }
+  const coreMap: Record<Exclude<StemRole, 'voices'>, CoreStemId> = {
+    pad: '01_Ambient_Pad',
+    pulse: '02_Rhythm_Pulse',
+    bass: '03_Bass',
+    drums: '04_Percussion',
+    lead: '05_Lead_Melody',
+  };
+  return STEM_COACHING_TIPS[coreMap[role]];
+}
+
 let noteIdCounter = 1;
 export function createNoteId(prefix = 'n'): string {
   noteIdCounter += 1;
@@ -500,7 +525,20 @@ export function generateStemPatternForChords(
   root: PitchClass,
   scaleId: ScaleId,
   style: GrooveStyle = 'balanced',
+  roleOverride?: StemRole,
 ): MidiNote[] {
+  const effectiveStemId: CoreStemId =
+    roleOverride === 'pad' || roleOverride === 'voices'
+      ? '01_Ambient_Pad'
+      : roleOverride === 'pulse'
+        ? '02_Rhythm_Pulse'
+        : roleOverride === 'bass'
+          ? '03_Bass'
+          : roleOverride === 'drums'
+            ? '04_Percussion'
+            : roleOverride === 'lead'
+              ? '05_Lead_Melody'
+              : (stemId as CoreStemId);
   const beatsPerBar = getBeatsPerBar(timeSignature);
   const notes: MidiNote[] = [];
 
@@ -515,7 +553,7 @@ export function generateStemPatternForChords(
       vibeLabel: 'Home / Grounded',
     };
 
-    if (stemId === '01_Ambient_Pad') {
+    if (effectiveStemId === '01_Ambient_Pad') {
       const voicing = getChordMidiVoicing(chord, 3);
       if (style === 'bouncy') {
         // Syncopated rhythmic chord stabs
@@ -557,7 +595,7 @@ export function generateStemPatternForChords(
           });
         }
       }
-    } else if (stemId === '02_Rhythm_Pulse') {
+    } else if (effectiveStemId === '02_Rhythm_Pulse') {
       const voicing = getChordMidiVoicing(chord, 4);
       const arpSeq = [...voicing, voicing[0] + 12];
       if (style === 'calm') {
@@ -608,7 +646,7 @@ export function generateStemPatternForChords(
           });
         }
       }
-    } else if (stemId === '03_Bass') {
+    } else if (effectiveStemId === '03_Bass') {
       const bassRoot = 36 + chord.root; // C2..B2 range
       const bassFifth = bassRoot + 7;
       if (style === 'calm') {
@@ -683,7 +721,7 @@ export function generateStemPatternForChords(
           });
         }
       }
-    } else if (stemId === '04_Percussion') {
+    } else if (effectiveStemId === '04_Percussion') {
       // Kick (36), Snare (38), Closed Hat (42), Open Hat (46), Crash (49)
       if (style === 'calm') {
         // Minimal heartbeat kick + soft quarter hats
@@ -765,7 +803,7 @@ export function generateStemPatternForChords(
           });
         }
       }
-    } else if (stemId === '05_Lead_Melody') {
+    } else if (effectiveStemId === '05_Lead_Melody') {
       const voicing = getChordMidiVoicing(chord, 5);
       const r = voicing[0];
       const third = voicing[1] ?? snapMidiToScale(r + 3, root, scaleId);

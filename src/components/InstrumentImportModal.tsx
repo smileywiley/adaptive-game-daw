@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
+import { getStemRole } from '../types/daw';
 import { audioEngine } from '../audio/audioEngine';
 import {
   CustomInstrumentEntry,
@@ -191,8 +192,16 @@ export const InstrumentImportModal: React.FC = () => {
     }
   };
 
+  const activeStemRole = activeStem ? getStemRole(activeStem) : 'lead';
+
   const filteredCustomList = customList.filter((inst) => {
-    const compat = getStemCompatibility(inst.name, inst.isDrum, activeStemId, activeStem.isDrum);
+    const compat = getStemCompatibility(
+      inst.name,
+      inst.isDrum,
+      activeStemId,
+      activeStem.isDrum,
+      activeStemRole,
+    );
     if (onlyCompatible && compat === 'incompatible') return false;
     if (!query) return true;
     return (
@@ -333,7 +342,13 @@ export const InstrumentImportModal: React.FC = () => {
             const indexedPresets = bank.presets
               .map((p, idx) => {
                 const isDrum = isDrumPresetMeta(p.name, p.bank);
-                const compat = getStemCompatibility(p.name, isDrum, activeStemId, activeStem.isDrum);
+                const compat = getStemCompatibility(
+                  p.name,
+                  isDrum,
+                  activeStemId,
+                  activeStem.isDrum,
+                  activeStemRole,
+                );
                 return { preset: p, idx, isDrum, compat };
               })
               .filter(({ preset, compat }) => {
@@ -446,6 +461,7 @@ export const InstrumentImportModal: React.FC = () => {
                     inst.isDrum,
                     activeStemId,
                     activeStem.isDrum,
+                    activeStemRole,
                   );
                   const badge = COMPAT_BADGE[compat];
                   const mismatch = compat === 'incompatible';

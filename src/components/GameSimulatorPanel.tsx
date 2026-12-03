@@ -14,7 +14,7 @@ import {
   BUILT_IN_SCENARIOS,
   evaluateScenarioAtTime,
 } from '../adaptive/adaptiveLogic';
-import { SimulationEvent, SimulationScenario, STEM_ORDER } from '../types/daw';
+import { getSectionStemIds, SimulationEvent, SimulationScenario } from '../types/daw';
 
 export const GameSimulatorPanel: React.FC<{ forceOpenMobile?: boolean }> = ({
   forceOpenMobile = false,
@@ -325,8 +325,9 @@ export const GameSimulatorPanel: React.FC<{ forceOpenMobile?: boolean }> = ({
           />
 
           <div className="space-y-1.5 pt-1">
-            {STEM_ORDER.map((sid) => {
+            {getSectionStemIds(activeSection).map((sid) => {
               const stem = activeSection.stems[sid];
+              if (!stem) return null;
               const level = audioEngine.getStemEffectiveLevel(sid, activeSection);
               const pct = Math.round(level * 100);
               return (

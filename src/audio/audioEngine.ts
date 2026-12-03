@@ -1,10 +1,10 @@
 import * as Tone from 'tone';
 import {
   DawProject,
+  getSectionStemIds,
   InstrumentPresetId,
   MidiNote,
   SongSection,
-  STEM_ORDER,
   StemId,
   StemTrack,
   TimeSignature,
@@ -262,8 +262,10 @@ class DawAudioEngine {
 
   /** Returns 0..1 effective loudness for a stem (used for animated simulator volume meters). */
   getStemEffectiveLevel(stemId: StemId, section: SongSection): number {
-    const anySolo = STEM_ORDER.some((id) => section.stems[id].solo);
+    const stemIds = getSectionStemIds(section);
+    const anySolo = stemIds.some((id) => section.stems[id]?.solo);
     const stem = section.stems[stemId];
+    if (!stem) return 0;
     const audible = anySolo ? stem.solo : !stem.muted;
     if (!audible) return 0;
     const baseLinear = Math.max(0, Math.min(1, (stem.volumeDb + 30) / 34));
@@ -280,9 +282,11 @@ class DawAudioEngine {
    * Updates stem mute/solo/volume & vertical intensity crossfade in-place without rescheduling MIDI.
    */
   updateMixer(section: SongSection): void {
-    const anySolo = STEM_ORDER.some((id) => section.stems[id].solo);
-    for (const stemId of STEM_ORDER) {
+    const stemIds = getSectionStemIds(section);
+    const anySolo = stemIds.some((id) => section.stems[id]?.solo);
+    for (const stemId of stemIds) {
       const stem = section.stems[stemId];
+      if (!stem) continue;
       const voice = this.getOrCreateVoice(stemId, stem.instrumentId);
       voice.setTone?.(stem.tone);
       const audible = anySolo ? stem.solo : !stem.muted;
@@ -335,8 +339,9 @@ class DawAudioEngine {
     this.clearScheduledEvents();
     const secPerBeat = 60 / project.bpm;
 
-    for (const stemId of STEM_ORDER) {
+    for (const stemId of getSectionStemIds(section)) {
       const stem = section.stems[stemId];
+      if (!stem) continue;
       for (const note of stem.notes) {
         if (note.startBeat < 0 || note.startBeat >= this.loopBeats) continue;
         const startTimeSec = note.startBeat * secPerBeat;
@@ -465,8 +470,8 @@ class DawAudioEngine {
       this.pendingTransition = null;
       const fresh = onCommit();
       if (!fresh) return;
-      for (const stemId of STEM_ORDER) {
-        this.voices[stemId]?.releaseAll();
+      for (const voice of Object.values(this.voices)) {
+        voice?.releaseAll();
       }
       const nextLoopSec =
         (fresh.section.bars * getBeatsPerBar(fresh.project.timeSignature) * 60) /
@@ -510,10 +515,11 @@ class DawAudioEngine {
     }
 
     const baseTime = Tone.now() + startOffsetSec;
-    const anySolo = STEM_ORDER.some((id) => stingerSection.stems[id].solo);
+    const stingerStemIds = getSectionStemIds(stingerSection);
+    const anySolo = stingerStemIds.some((id) => stingerSection.stems[id]?.solo);
     let maxEndSec = 0;
 
-    for (const stemId of STEM_ORDER) {
+    for (const stemId of stingerStemIds) {
       const stem = stingerSection.stems[stemId];
       if (!stem || stem.notes.length === 0) continue;
       const audible = anySolo ? stem.solo : !stem.muted;
@@ -575,14 +581,30 @@ class DawAudioEngine {
     }
   }
 
+  /** Disposes a removed custom stem's voices cleanly. */
+  disposeStemVoice(stemId: StemId): void {
+    const v = this.voices[stemId];
+    if (v) {
+      v.releaseAll();
+      v.dispose();
+      delete this.voices[stemId];
+    }
+    const sv = this.stingerVoices[stemId];
+    if (sv) {
+      sv.releaseAll();
+      sv.dispose();
+      delete this.stingerVoices[stemId];
+    }
+  }
+
   /** Scrubs the playhead to an exact beat position (works while playing, paused, or stopped). */
   seekToBeat(beat: number): void {
     const maxBeat = Math.max(0, this.loopBeats - 0.01);
     const clamped = Math.max(0, Math.min(maxBeat, beat));
     this.seekBeat = clamped;
     const transport = Tone.getTransport();
-    for (const stemId of STEM_ORDER) {
-      this.voices[stemId]?.releaseAll();
+    for (const voice of Object.values(this.voices)) {
+      voice?.releaseAll();
     }
     transport.seconds = (clamped * 60) / Math.max(40, this.currentBpm);
   }
@@ -597,9 +619,11 @@ class DawAudioEngine {
     transport.stop();
     this.seekBeat = 0;
     transport.seconds = 0;
-    for (const stemId of STEM_ORDER) {
-      this.voices[stemId]?.releaseAll();
-      this.stingerVoices[stemId]?.releaseAll();
+    for (const voice of Object.values(this.voices)) {
+      voice?.releaseAll();
+    }
+    for (const voice of Object.values(this.stingerVoices)) {
+      voice?.releaseAll();
     }
   }
 
@@ -608,8 +632,8 @@ class DawAudioEngine {
     this.cancelCountIn();
     this.seekBeat = this.getCurrentBeat();
     Tone.getTransport().pause();
-    for (const stemId of STEM_ORDER) {
-      this.voices[stemId]?.releaseAll();
+    for (const voice of Object.values(this.voices)) {
+      voice?.releaseAll();
     }
   }
 

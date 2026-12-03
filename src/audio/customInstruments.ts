@@ -1,6 +1,6 @@
 import * as Tone from 'tone';
 import JSZip from 'jszip';
-import { InstrumentPresetId, StemId, StemToneSettings } from '../types/daw';
+import { InstrumentPresetId, StemId, StemRole, StemToneSettings } from '../types/daw';
 import { midiToNoteName } from '../theory/musicTheory';
 import { parseSfz } from './sfzParser';
 import { parseSf2Buffer, Sf2PresetInfo } from './sf2Parser';
@@ -36,7 +36,7 @@ export function isDrumPresetMeta(name: string, bank?: number): boolean {
 /**
  * Classifies how well an instrument matches the currently selected stem:
  * - 'incompatible': Drum kit on melodic stem or melodic instrument on Percussion stem
- * - 'ideal': Matches both type AND stem musical role (e.g. Bass on 03_Bass, Pad/Strings on 01_Ambient_Pad)
+ * - 'ideal': Matches both type AND stem musical role (e.g. Bass on 03_Bass, Pad/Strings on 01_Ambient_Pad, Choir on Voices)
  * - 'compatible': Valid melodic instrument for a melodic stem
  */
 export function getStemCompatibility(
@@ -44,6 +44,7 @@ export function getStemCompatibility(
   isDrumInstrument: boolean,
   stemId: StemId,
   stemIsDrum: boolean,
+  stemRole?: StemRole,
 ): StemCompatibility {
   if (stemIsDrum) {
     return isDrumInstrument ? 'ideal' : 'incompatible';
@@ -53,16 +54,31 @@ export function getStemCompatibility(
   }
 
   const lower = name.toLowerCase();
-  if (stemId === '01_Ambient_Pad' && /(pad|string|choir|voice|organ|warm|atmos|sweep|ensemble)/.test(lower)) {
+  const role: StemRole =
+    stemRole ??
+    (stemId === '01_Ambient_Pad'
+      ? 'pad'
+      : stemId === '02_Rhythm_Pulse'
+        ? 'pulse'
+        : stemId === '03_Bass'
+          ? 'bass'
+          : stemId === '04_Percussion'
+            ? 'drums'
+            : 'lead');
+
+  if (role === 'pad' && /(pad|string|choir|voice|organ|warm|atmos|sweep|ensemble)/.test(lower)) {
     return 'ideal';
   }
-  if (stemId === '02_Rhythm_Pulse' && /(arp|pluck|harp|guitar|banjo|ukulele|clav|marimba|bell|piano|keys|epiano)/.test(lower)) {
+  if (role === 'voices' && /(choir|voice|vocal|aah|ooh|soprano|tenor|alto|chant|pad|organ)/.test(lower)) {
     return 'ideal';
   }
-  if (stemId === '03_Bass' && /(bass|sub|tuba|cello|contrabass)/.test(lower)) {
+  if (role === 'pulse' && /(arp|pluck|harp|guitar|banjo|ukulele|clav|marimba|bell|piano|keys|epiano)/.test(lower)) {
     return 'ideal';
   }
-  if (stemId === '05_Lead_Melody' && /(lead|brass|synth|guitar|banjo|ukulele|flute|sax|trumpet|violin|piano|square|saw)/.test(lower)) {
+  if (role === 'bass' && /(bass|sub|tuba|cello|contrabass)/.test(lower)) {
+    return 'ideal';
+  }
+  if (role === 'lead' && /(lead|brass|synth|guitar|banjo|ukulele|flute|sax|trumpet|violin|piano|square|saw)/.test(lower)) {
     return 'ideal';
   }
   return 'compatible';
