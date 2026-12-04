@@ -11,6 +11,7 @@ import {
   Play,
   Search,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -27,6 +28,8 @@ import {
   importSfzZipFile,
   isDrumPresetMeta,
   LoadedSf2Bank,
+  removeCustomInstrument,
+  removeSf2Bank,
   StemCompatibility,
   subscribeCustomInstruments,
 } from '../audio/customInstruments';
@@ -394,11 +397,28 @@ export const InstrumentImportModal: React.FC = () => {
                 key={bank.id}
                 className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2"
               >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-zinc-100">{bank.fileName}</span>
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    Showing {indexedPresets.length} of {bank.presets.length} presets
-                  </span>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-semibold text-zinc-100 truncate">{bank.fileName}</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 shrink-0">
+                      Saved locally
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px] font-mono text-zinc-400">
+                      Showing {indexedPresets.length} of {bank.presets.length} presets
+                    </span>
+                    <button
+                      onClick={() => {
+                        removeSf2Bank(bank.id);
+                        setStatusMsg(`Removed "${bank.fileName}" from browser storage.`);
+                      }}
+                      className="p-1 rounded text-zinc-500 hover:text-rose-400 hover:bg-zinc-900 cursor-pointer transition"
+                      title="Remove this SoundFont from browser storage"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="max-h-56 overflow-y-auto divide-y divide-zinc-900 rounded-md border border-zinc-800/80 bg-zinc-900/40">
@@ -542,6 +562,18 @@ export const InstrumentImportModal: React.FC = () => {
                           <Upload className="w-3 h-3" />
                           Assign to {activeStem.shortLabel}
                         </button>
+                        {inst.sourceType !== 'sf2' && (
+                          <button
+                            onClick={() => {
+                              removeCustomInstrument(inst.id);
+                              setStatusMsg(`Removed "${inst.name}" from browser storage.`);
+                            }}
+                            className="p-1.5 rounded text-zinc-500 hover:text-rose-400 hover:bg-zinc-900 cursor-pointer transition shrink-0"
+                            title="Remove this custom sample from browser storage"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

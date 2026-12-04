@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Gamepad2, GitBranch, Grid3X3, Layers, ListOrdered, Music4 } from 'lucide-react';
 import { TransportBar } from './components/TransportBar';
 import { StemSidebar } from './components/StemSidebar';
@@ -19,6 +19,8 @@ import { HelpModal } from './components/HelpModal';
 import { useQwertyInput } from './hooks/useQwertyInput';
 import { useMidiInput } from './hooks/useMidiInput';
 import { useDawStore } from './store/useDawStore';
+import { hydrateCustomInstrumentsFromStorage } from './audio/customInstruments';
+import { audioEngine } from './audio/audioEngine';
 
 type MobileTab = 'grid' | 'stems' | 'pads' | 'flow';
 
@@ -26,6 +28,16 @@ export const App: React.FC = () => {
   // Mount hardware-free QWERTY controller & Mini USB MIDI keyboard listener
   useQwertyInput();
   useMidiInput();
+
+  // Restore any imported .sf2 / .sfz / .wav files saved in browser IndexedDB
+  useEffect(() => {
+    void hydrateCustomInstrumentsFromStorage().then((restored) => {
+      if (restored > 0) {
+        const state = useDawStore.getState();
+        audioEngine.refreshCustomVoices(state.project, state.getActiveSection());
+      }
+    });
+  }, []);
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('grid');
   const activeStemId = useDawStore((s) => s.activeStemId);

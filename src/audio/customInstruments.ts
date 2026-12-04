@@ -5,6 +5,12 @@ import { midiToNoteName } from '../theory/musicTheory';
 import { parseSfz } from './sfzParser';
 import { parseSf2Buffer, Sf2PresetInfo } from './sf2Parser';
 import { SynthVoiceWrapper } from './synthBank';
+import {
+  deleteStoredInstrumentRecord,
+  getAllStoredInstrumentRecords,
+  saveStoredInstrumentRecord,
+  updateStoredSf2PresetIndices,
+} from './instrumentStorage';
 
 export interface CustomInstrumentEntry {
   id: `custom:${string}`;
@@ -111,29 +117,50 @@ export function getLoadedSf2Banks(): LoadedSf2Bank[] {
   return [...loadedSf2Banks];
 }
 
-/** Imports a single .wav / .ogg / .mp3 one-shot audio file as a pitched Sampler mapped at C4. */
-export function importOneShotSampleFile(file: File, rootMidi = 60): CustomInstrumentEntry {
-  const url = URL.createObjectURL(file);
-  const cleanName = file.name.replace(/\.[^.]+$/, '');
-  const id: `custom:${string}` = `custom:wav_${Date.now().toString(36)}`;
+function registerOneShotBlob(
+  id: `custom:${string}`,
+  fileName: string,
+  blob: Blob,
+  rootMidi: number,
+): CustomInstrumentEntry {
+  const url = URL.createObjectURL(blob);
+  const cleanName = fileName.replace(/\.[^.]+$/, '');
   const entry: CustomInstrumentEntry = {
     id,
     name: cleanName,
     sourceType: 'wav',
     isDrum: isDrumPresetMeta(cleanName),
-    description: `Imported audio sample (${file.name})`,
+    description: `Imported audio sample (${fileName})`,
     sampleUrls: { [midiToNoteName(rootMidi)]: url },
     attackSec: 0.005,
     releaseSec: 0.35,
   };
   customInstruments.set(id, entry);
+  return entry;
+}
+
+/** Imports a single .wav / .ogg / .mp3 one-shot audio file as a pitched Sampler mapped at C4. */
+export function importOneShotSampleFile(file: File, rootMidi = 60): CustomInstrumentEntry {
+  const id: `custom:${string}` = `custom:wav_${Date.now().toString(36)}`;
+  const entry = registerOneShotBlob(id, file.name, file, rootMidi);
+  void saveStoredInstrumentRecord({
+    id,
+    kind: 'wav',
+    fileName: file.name,
+    rootMidi,
+    blob: file,
+    savedAt: Date.now(),
+  });
   notifyListeners();
   return entry;
 }
 
-/** Imports an .sfz instrument from a .zip archive containing the .sfz file and its audio samples. */
-export async function importSfzZipFile(zipFile: File): Promise<CustomInstrumentEntry> {
-  const zip = await JSZip.loadAsync(zipFile);
+async function registerSfzBuffer(
+  id: `custom:${string}`,
+  fileName: string,
+  buffer: ArrayBuffer,
+): Promise<CustomInstrumentEntry> {
+  const zip = await JSZip.loadAsync(buffer);
   let sfzEntry: JSZip.JSZipObject | null = null;
   let sfzBaseDir = '';
 
@@ -150,7 +177,7 @@ export async function importSfzZipFile(zipFile: File): Promise<CustomInstrumentE
   }
 
   const sfzText = await (sfzEntry as JSZip.JSZipObject).async('string');
-  const cleanName = zipFile.name.replace(/\.zip$/i, '');
+  const cleanName = fileName.replace(/\.zip$/i, '');
   const parsed = parseSfz(sfzText, cleanName);
 
   if (parsed.regions.length === 0) {
@@ -185,7 +212,6 @@ export async function importSfzZipFile(zipFile: File): Promise<CustomInstrumentE
     throw new Error('Could not match any audio sample files referenced by the .sfz regions.');
   }
 
-  const id: `custom:${string}` = `custom:sfz_${Date.now().toString(36)}`;
   const entry: CustomInstrumentEntry = {
     id,
     name: parsed.name,
@@ -197,19 +223,37 @@ export async function importSfzZipFile(zipFile: File): Promise<CustomInstrumentE
     releaseSec: parsed.regions[0]?.ampegRelease ?? 0.35,
   };
   customInstruments.set(id, entry);
+  return entry;
+}
+
+/** Imports an .sfz instrument from a .zip archive containing the .sfz file and its audio samples. */
+export async function importSfzZipFile(zipFile: File): Promise<CustomInstrumentEntry> {
+  const buffer = await zipFile.arrayBuffer();
+  const id: `custom:${string}` = `custom:sfz_${Date.now().toString(36)}`;
+  const entry = await registerSfzBuffer(id, zipFile.name, buffer);
+  void saveStoredInstrumentRecord({
+    id,
+    kind: 'sfz',
+    fileName: zipFile.name,
+    buffer,
+    savedAt: Date.now(),
+  });
   notifyListeners();
   return entry;
 }
 
-/** Imports an .sf2 SoundFont file, exposing all internal bank/program presets for 1-click loading. */
-export async function importSf2File(file: File): Promise<LoadedSf2Bank> {
-  const buffer = await file.arrayBuffer();
-  const parsed = parseSf2Buffer(buffer, file.name);
-  const bankId = `sf2_${Date.now().toString(36)}`;
+function registerSf2Buffer(
+  bankId: string,
+  fileName: string,
+  buffer: ArrayBuffer,
+  initialPresetIndices: number[],
+  persistOnLoad: boolean,
+): LoadedSf2Bank {
+  const parsed = parseSf2Buffer(buffer, fileName);
 
   const bank: LoadedSf2Bank = {
     id: bankId,
-    fileName: file.name,
+    fileName,
     presets: parsed.presets,
     loadPreset: (presetIndex: number) => {
       const preset = parsed.presets[presetIndex];
@@ -230,23 +274,119 @@ export async function importSf2File(file: File): Promise<LoadedSf2Bank> {
         name: `${preset.name} (SF2)`,
         sourceType: 'sf2',
         isDrum: isDrumPresetMeta(preset.name, preset.bank),
-        description: `${file.name} · Bank ${preset.bank} Prog ${preset.preset}`,
+        description: `${fileName} · Bank ${preset.bank} Prog ${preset.preset}`,
         sampleUrls,
         attackSec: 0.005,
         releaseSec: 0.35,
       };
       customInstruments.set(id, entry);
+      if (persistOnLoad) {
+        void updateStoredSf2PresetIndices(bankId, [presetIndex]);
+      }
       notifyListeners();
       return entry;
     },
   };
 
   loadedSf2Banks.push(bank);
-  if (parsed.presets.length > 0) {
-    bank.loadPreset(0);
+  for (const idx of initialPresetIndices) {
+    if (idx >= 0 && idx < parsed.presets.length) {
+      bank.loadPreset(idx);
+    }
   }
+  return bank;
+}
+
+/** Imports an .sf2 SoundFont file, exposing all internal bank/program presets for 1-click loading. */
+export async function importSf2File(file: File): Promise<LoadedSf2Bank> {
+  const buffer = await file.arrayBuffer();
+  const bankId = `sf2_${Date.now().toString(36)}`;
+  const initialIndices = [0];
+  const bank = registerSf2Buffer(bankId, file.name, buffer, initialIndices, true);
+
+  await saveStoredInstrumentRecord({
+    id: bankId,
+    kind: 'sf2',
+    fileName: file.name,
+    buffer,
+    loadedPresetIndices: bank.presets.length > 0 ? [0] : [],
+    savedAt: Date.now(),
+  });
   notifyListeners();
   return bank;
+}
+
+/** Deletes a saved .sf2 SoundFont bank and all its extracted presets from memory and IndexedDB. */
+export function removeSf2Bank(bankId: string): void {
+  const idx = loadedSf2Banks.findIndex((b) => b.id === bankId);
+  if (idx >= 0) {
+    loadedSf2Banks.splice(idx, 1);
+  }
+  const prefix = `custom:${bankId}_p`;
+  for (const [id, entry] of Array.from(customInstruments.entries())) {
+    if (id.startsWith(prefix)) {
+      Object.values(entry.sampleUrls).forEach((url) => URL.revokeObjectURL(url));
+      customInstruments.delete(id);
+    }
+  }
+  void deleteStoredInstrumentRecord(bankId);
+  notifyListeners();
+}
+
+/** Deletes a standalone custom instrument (.sfz or .wav) from memory and IndexedDB. */
+export function removeCustomInstrument(id: string): void {
+  const entry = customInstruments.get(id);
+  if (!entry) return;
+  Object.values(entry.sampleUrls).forEach((url) => URL.revokeObjectURL(url));
+  customInstruments.delete(id);
+  if (entry.sourceType === 'sfz' || entry.sourceType === 'wav') {
+    void deleteStoredInstrumentRecord(id);
+  }
+  notifyListeners();
+}
+
+let hydrationPromise: Promise<number> | null = null;
+
+/**
+ * Restores all previously imported .sf2, .sfz, and .wav instruments from IndexedDB on page reload.
+ * Preserves their original IDs so saved songs and custom drum kits reconnect automatically.
+ */
+export function hydrateCustomInstrumentsFromStorage(): Promise<number> {
+  if (hydrationPromise) return hydrationPromise;
+
+  hydrationPromise = (async () => {
+    const records = await getAllStoredInstrumentRecords();
+    if (records.length === 0) return 0;
+
+    let restored = 0;
+    for (const rec of records) {
+      try {
+        if (rec.kind === 'sf2') {
+          if (loadedSf2Banks.some((b) => b.id === rec.id)) continue;
+          const indices = rec.loadedPresetIndices?.length ? rec.loadedPresetIndices : [0];
+          registerSf2Buffer(rec.id, rec.fileName, rec.buffer, indices, true);
+          restored++;
+        } else if (rec.kind === 'sfz') {
+          if (customInstruments.has(rec.id)) continue;
+          await registerSfzBuffer(rec.id, rec.fileName, rec.buffer);
+          restored++;
+        } else if (rec.kind === 'wav') {
+          if (customInstruments.has(rec.id)) continue;
+          registerOneShotBlob(rec.id, rec.fileName, rec.blob, rec.rootMidi ?? 60);
+          restored++;
+        }
+      } catch {
+        // Skip any corrupted record without blocking other instruments
+      }
+    }
+
+    if (restored > 0) {
+      notifyListeners();
+    }
+    return restored;
+  })();
+
+  return hydrationPromise;
 }
 
 /** Creates a Tone.Sampler SynthVoiceWrapper for any custom imported instrument. */

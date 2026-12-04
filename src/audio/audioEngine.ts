@@ -613,6 +613,24 @@ class DawAudioEngine {
     }
   }
 
+  /** Rebuilds any cached custom: voices after IndexedDB SoundFont hydration (no-op if audio hasn't started yet). */
+  refreshCustomVoices(project: DawProject, section: SongSection): void {
+    if (!this.initialized) return;
+    for (const [stemId, v] of Object.entries(this.voices)) {
+      if (v && v.presetId.startsWith('custom:')) {
+        this.disposeStemVoice(stemId as StemId);
+      }
+    }
+    for (const [stemId, sv] of Object.entries(this.stingerVoices)) {
+      if (sv && sv.presetId.startsWith('custom:')) {
+        sv.releaseAll();
+        sv.dispose();
+        delete this.stingerVoices[stemId as StemId];
+      }
+    }
+    this.syncProject(project, section);
+  }
+
   /** Scrubs the playhead to an exact beat position (works while playing, paused, or stopped). */
   seekToBeat(beat: number): void {
     const maxBeat = Math.max(0, this.loopBeats - 0.01);
