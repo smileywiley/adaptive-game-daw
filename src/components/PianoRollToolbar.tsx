@@ -4,6 +4,7 @@ import {
   Eraser,
   FoldVertical,
   Lock,
+  Mic,
   MousePointer2,
   Pencil,
   Repeat,
@@ -47,6 +48,8 @@ export const PianoRollToolbar: React.FC = () => {
   const noteRepeatEnabled = useDawStore((s) => s.noteRepeatEnabled);
   const noteRepeatRate = useDawStore((s) => s.noteRepeatRate);
   const activeStemId = useDawStore((s) => s.activeStemId);
+  const micBarOpen = useDawStore((s) => s.micBarOpen);
+  const setMicBarOpen = useDawStore((s) => s.setMicBarOpen);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStem = section.stems[activeStemId];
   const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
@@ -253,6 +256,20 @@ export const PianoRollToolbar: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Mic-to-Notes & Mic-to-Drums Toggle */}
+        <button
+          onClick={() => setMicBarOpen(!micBarOpen)}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-medium transition cursor-pointer ${
+            micBarOpen
+              ? 'bg-fuchsia-500/20 border-fuchsia-500/50 text-fuchsia-200'
+              : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-fuchsia-500/50 hover:text-fuchsia-200'
+          }`}
+          title="Mic Input: hum/whistle to find pitches & record melodies, or tap/beatbox drum rhythms"
+        >
+          <Mic className="w-3.5 h-3.5" />
+          <span>Mic</span>
+        </button>
 
         {/* Grid / Note Snap Size + Chop to Grid */}
         <div
