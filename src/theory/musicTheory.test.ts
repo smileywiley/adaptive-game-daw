@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatChordName,
+  formatMidiForScale,
   generateStemPatternForChords,
   getBeatsPerBar,
   getCadenceSuggestions,
   getNoteRole,
   getScaleChordOptions,
   getScaleMidiNotes,
+  getScalePitchClassNames,
   isPitchInScale,
   mapMidiKeyWithScaleLock,
   midiToNoteName,
   remapNotesToScale,
+  SCALES,
   snapMidiToScale,
 } from './musicTheory';
+import { PitchClass, ScaleId } from '../types/daw';
 
 describe('musicTheory engine', () => {
   it('computes beats per bar for 4/4, 3/4, and 5/4', () => {
@@ -105,5 +109,38 @@ describe('musicTheory engine', () => {
     // Switch back from A Phrygian to C Major: must return exact original MIDI notes!
     const backToMajor = remapNotesToScale(toPhrygian, 9, 'phrygian', 0, 'major');
     expect(backToMajor.map((n) => n.midi)).toEqual(original.map((n) => n.midi));
+  });
+
+  it('spells scales with proper flats/sharps so all 7 letters A-G appear once without repeats', () => {
+    // F Major: F, G, A, B♭, C, D, E (no A + A#)
+    const fMaj = getScalePitchClassNames(5, 'major');
+    expect(SCALES.major.intervals.map((i) => fMaj[(5 + i) % 12])).toEqual([
+      'F', 'G', 'A', 'B♭', 'C', 'D', 'E',
+    ]);
+
+    // C Natural Minor: C, D, E♭, F, G, A♭, B♭
+    const cMin = getScalePitchClassNames(0, 'natural_minor');
+    expect(SCALES.natural_minor.intervals.map((i) => cMin[i % 12])).toEqual([
+      'C', 'D', 'E♭', 'F', 'G', 'A♭', 'B♭',
+    ]);
+
+    // E Natural Minor: E, F#, G, A, B, C, D (uses #, no G♭ next to G)
+    const eMin = getScalePitchClassNames(4, 'natural_minor');
+    expect(SCALES.natural_minor.intervals.map((i) => eMin[(4 + i) % 12])).toEqual([
+      'E', 'F#', 'G', 'A', 'B', 'C', 'D',
+    ]);
+
+    // Midi formatting & chord naming in F Major
+    expect(formatMidiForScale(58, 5, 'major')).toBe('B♭3');
+    expect(formatChordName({ root: 10, quality: 'maj' }, 5, 'major')).toBe('B♭');
+
+    // Every one of the 12 roots x 8 scales must use all 7 distinct letter names A..G
+    for (let root = 0; root < 12; root++) {
+      for (const scaleId of Object.keys(SCALES) as ScaleId[]) {
+        const names = getScalePitchClassNames(root as PitchClass, scaleId);
+        const letters = SCALES[scaleId].intervals.map((i) => names[(root + i) % 12][0]);
+        expect(new Set(letters).size).toBe(7);
+      }
+    }
   });
 });

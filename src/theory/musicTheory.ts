@@ -135,6 +135,141 @@ export function noteNameToMidi(name: string): number {
   return (octave + 1) * 12 + (pc >= 0 ? pc : 0);
 }
 
+const DIATONIC_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
+const DIATONIC_NATURAL_PCS = [0, 2, 4, 5, 7, 9, 11] as const;
+const FLAT_NOTE_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] as const;
+const SHARP_NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
+
+// Candidate root letter indices for each pitch class (natural notes have 1; black keys have [flatLetter, sharpLetter])
+const ROOT_LETTER_CANDIDATES: Record<PitchClass, number[]> = {
+  0: [0], // C
+  1: [1, 0], // D♭, C#
+  2: [1], // D
+  3: [2, 1], // E♭, D#
+  4: [2], // E
+  5: [3], // F
+  6: [4, 3], // G♭, F#
+  7: [4], // G
+  8: [5, 4], // A♭, G#
+  9: [5], // A
+  10: [6, 5], // B♭, A#
+  11: [6], // B
+};
+
+function signedSemitoneDiff(targetPc: number, naturalPc: number): number {
+  let diff = (((targetPc - naturalPc) % 12) + 12) % 12;
+  if (diff > 6) diff -= 12;
+  return diff;
+}
+
+function spellLetterWithDiff(letter: string, diff: number): string {
+  if (diff === 0) return letter;
+  if (diff === 1) return `${letter}#`;
+  if (diff === -1) return `${letter}♭`;
+  if (diff === 2) return `${letter}𝄪`;
+  if (diff === -2) return `${letter}𝄫`;
+  return letter;
+}
+
+const scaleSpellingCache = new Map<string, string[]>();
+
+/**
+ * Computes proper diatonic note names (using ♭ or # so each of the 7 letters A–G
+ * appears once in the scale without adjacent repeated letters like A and A#).
+ * Returns a 12-element array indexed by pitch class (0..11).
+ */
+export function getScalePitchClassNames(keyRoot: PitchClass, scaleId: ScaleId): string[] {
+  const root = mod12(keyRoot);
+  const cacheKey = `${root}:${scaleId}`;
+  const cached = scaleSpellingCache.get(cacheKey);
+  if (cached) return cached;
+
+  const intervals = SCALES[scaleId].intervals;
+  const candidates = ROOT_LETTER_CANDIDATES[root];
+
+  let bestSpellings: Array<{ pc: number; label: string; diff: number }> | null = null;
+  let bestScore = Infinity;
+
+  for (const rootLetterIdx of candidates) {
+    const spellings: Array<{ pc: number; label: string; diff: number }> = [];
+    let doubleCount = 0;
+    let whiteKeyAccidentalCount = 0;
+    let totalAccidentals = 0;
+
+    for (let deg = 0; deg < intervals.length; deg++) {
+      const pc = mod12(root + intervals[deg]);
+      const letterIdx = (rootLetterIdx + deg) % 7;
+      const naturalPc = DIATONIC_NATURAL_PCS[letterIdx];
+      const diff = signedSemitoneDiff(pc, naturalPc);
+      if (Math.abs(diff) >= 2) doubleCount++;
+      if (diff !== 0) {
+        totalAccidentals++;
+        // Penalize E#, F♭, B#, C♭ when an equivalent spelling avoids them
+        if ((letterIdx === 2 && diff === 1) || (letterIdx === 3 && diff === -1) ||
+            (letterIdx === 6 && diff === 1) || (letterIdx === 0 && diff === -1)) {
+          whiteKeyAccidentalCount++;
+        }
+      }
+      spellings.push({
+        pc,
+        label: spellLetterWithDiff(DIATONIC_LETTERS[letterIdx], diff),
+        diff,
+      });
+    }
+
+    const score = doubleCount * 100 + whiteKeyAccidentalCount * 12 + totalAccidentals;
+    if (score < bestScore) {
+      bestScore = score;
+      bestSpellings = spellings;
+    }
+  }
+
+  // Decide whether non-scale chromatic notes should default to flats or sharps
+  let flatCount = 0;
+  let sharpCount = 0;
+  if (bestSpellings) {
+    for (const s of bestSpellings) {
+      if (s.diff < 0) flatCount++;
+      else if (s.diff > 0) sharpCount++;
+    }
+  }
+  const preferFlats = flatCount > sharpCount;
+  const result = Array.from(preferFlats ? FLAT_NOTE_NAMES : SHARP_NOTE_NAMES);
+
+  if (bestSpellings) {
+    for (const s of bestSpellings) {
+      result[s.pc] = s.label;
+    }
+  }
+
+  scaleSpellingCache.set(cacheKey, result);
+  return result;
+}
+
+/** Returns the properly spelled pitch class name (e.g. "B♭" in F Major, "F#" in E Minor). */
+export function formatPitchClassForScale(
+  pc: PitchClass,
+  keyRoot: PitchClass,
+  scaleId: ScaleId,
+): string {
+  return getScalePitchClassNames(keyRoot, scaleId)[mod12(pc)];
+}
+
+/** Formats a MIDI note with proper diatonic flats/sharps for UI display (never use for Tone.js). */
+export function formatMidiForScale(
+  midi: number,
+  keyRoot: PitchClass,
+  scaleId: ScaleId,
+): string {
+  const pc = mod12(midi);
+  const name = getScalePitchClassNames(keyRoot, scaleId)[pc];
+  let octave = Math.floor(midi / 12) - 1;
+  // Adjust octave if spelled enharmonically across the C/B boundary (C♭ or B#)
+  if (pc === 11 && name.startsWith('C')) octave += 1;
+  else if (pc === 0 && name.startsWith('B')) octave -= 1;
+  return `${name}${octave}`;
+}
+
 export function getBeatsPerBar(timeSignature: TimeSignature): number {
   switch (timeSignature) {
     case '3/4':
@@ -288,9 +423,17 @@ export function getChordMidiVoicing(
   return CHORD_INTERVALS[chord.quality].map((interval) => Math.max(24, Math.min(108, base + interval)));
 }
 
-/** Human-readable chord symbol like "Am", "F#dim", "G7". */
-export function formatChordName(chord: Pick<ChordEvent, 'root' | 'quality'>): string {
-  return `${pitchClassName(chord.root)}${CHORD_SUFFIX[chord.quality]}`;
+/** Human-readable chord symbol like "Am", "B♭", "F#dim", "G7". */
+export function formatChordName(
+  chord: Pick<ChordEvent, 'root' | 'quality'>,
+  keyRoot?: PitchClass,
+  scaleId?: ScaleId,
+): string {
+  const rootLabel =
+    keyRoot !== undefined && scaleId !== undefined
+      ? formatPitchClassForScale(chord.root, keyRoot, scaleId)
+      : pitchClassName(chord.root);
+  return `${rootLabel}${CHORD_SUFFIX[chord.quality]}`;
 }
 
 /** Classifies a MIDI pitch relative to the active bar's chord & scale for piano roll highlighting. */

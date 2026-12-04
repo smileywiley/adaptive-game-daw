@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
-import { NOTE_NAMES, SCALES } from '../theory/musicTheory';
+import { formatPitchClassForScale, NOTE_NAMES, SCALES } from '../theory/musicTheory';
 import { PitchClass, ScaleId, TimeSignature } from '../types/daw';
 
 export const TransportBar: React.FC = () => {
@@ -225,7 +225,7 @@ export const TransportBar: React.FC = () => {
             >
               {NOTE_NAMES.map((name, idx) => (
                 <option key={name} value={idx}>
-                  {name}
+                  {formatPitchClassForScale(idx as PitchClass, idx as PitchClass, section.scaleId)}
                 </option>
               ))}
             </select>
@@ -458,7 +458,7 @@ export const TransportBar: React.FC = () => {
           >
             {NOTE_NAMES.map((name, idx) => (
               <option key={name} value={idx}>
-                {name}
+                {formatPitchClassForScale(idx as PitchClass, idx as PitchClass, section.scaleId)}
               </option>
             ))}
           </select>
