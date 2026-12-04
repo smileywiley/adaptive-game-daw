@@ -597,6 +597,22 @@ class DawAudioEngine {
     }
   }
 
+  /** Disposes any cached voices using an edited custom drum kit so the next sync rebuilds them. */
+  invalidateInstrumentVoices(instrumentId: InstrumentPresetId): void {
+    for (const [stemId, v] of Object.entries(this.voices)) {
+      if (v && v.presetId === instrumentId) {
+        this.disposeStemVoice(stemId as StemId);
+      }
+    }
+    for (const [stemId, sv] of Object.entries(this.stingerVoices)) {
+      if (sv && sv.presetId === instrumentId) {
+        sv.releaseAll();
+        sv.dispose();
+        delete this.stingerVoices[stemId as StemId];
+      }
+    }
+  }
+
   /** Scrubs the playhead to an exact beat position (works while playing, paused, or stopped). */
   seekToBeat(beat: number): void {
     const maxBeat = Math.max(0, this.loopBeats - 0.01);

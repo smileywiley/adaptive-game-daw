@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RotateCcw, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Drum, Plus, RotateCcw, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import {
   getSectionStemIds,
@@ -15,6 +15,11 @@ import {
   getCustomInstruments,
   subscribeCustomInstruments,
 } from '../audio/customInstruments';
+import {
+  CustomDrumKitDefinition,
+  getCustomDrumKits,
+  subscribeCustomDrumKits,
+} from '../audio/customDrumKits';
 
 interface CustomStemTemplate {
   id: string;
@@ -155,6 +160,7 @@ export const StemSidebar: React.FC = () => {
   const addCustomStem = useDawStore((s) => s.addCustomStem);
   const removeCustomStem = useDawStore((s) => s.removeCustomStem);
   const renameStem = useDawStore((s) => s.renameStem);
+  const setDrumKitBuilderOpen = useDawStore((s) => s.setDrumKitBuilderOpen);
 
   const [applyAllStates, setApplyAllStates] = useState(false);
   const [openToneStemId, setOpenToneStemId] = useState<StemId | null>(null);
@@ -162,11 +168,21 @@ export const StemSidebar: React.FC = () => {
   const [customInstruments, setCustomInstruments] = useState<CustomInstrumentEntry[]>(() =>
     getCustomInstruments(),
   );
+  const [customDrumKits, setCustomDrumKits] = useState<CustomDrumKitDefinition[]>(() =>
+    getCustomDrumKits(),
+  );
 
   useEffect(() => {
-    return subscribeCustomInstruments(() => {
+    const unsubInst = subscribeCustomInstruments(() => {
       setCustomInstruments(getCustomInstruments());
     });
+    const unsubKits = subscribeCustomDrumKits(() => {
+      setCustomDrumKits(getCustomDrumKits());
+    });
+    return () => {
+      unsubInst();
+      unsubKits();
+    };
   }, []);
 
   const stemIds = getSectionStemIds(section);
@@ -385,54 +401,77 @@ export const StemSidebar: React.FC = () => {
                 </div>
               </div>
 
-              {/* Instrument Selector */}
-              <select
-                value={stem.instrumentId}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) =>
-                  setStemInstrument(stemId, e.target.value as InstrumentPresetId, applyAllStates)
-                }
-                className="w-full mb-2 bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500"
-              >
-                <optgroup label="Dark Analog / Cyberpunk">
-                  {analogInstruments
-                    .filter((i) => i.isDrum === stem.isDrum)
-                    .map((inst) => (
-                      <option key={inst.id} value={inst.id}>
-                        {inst.name}
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="Retro 16-Bit / GM">
-                  {retroInstruments
-                    .filter((i) => i.isDrum === stem.isDrum)
-                    .map((inst) => (
-                      <option key={inst.id} value={inst.id}>
-                        {inst.name}
-                      </option>
-                    ))}
-                </optgroup>
-                {!stem.isDrum && (
-                  <optgroup label="Acoustic / Plucked">
-                    {acousticInstruments.map((inst) => (
-                      <option key={inst.id} value={inst.id}>
-                        {inst.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {customInstruments.some((inst) => inst.isDrum === stem.isDrum) && (
-                  <optgroup label="Custom Imported (.sf2 / .sfz / .wav)">
-                    {customInstruments
-                      .filter((inst) => inst.isDrum === stem.isDrum)
+              {/* Instrument Selector (+ Custom Drum Kit Builder button on drum stems) */}
+              <div className="flex items-center gap-1 mb-2" onClick={(e) => e.stopPropagation()}>
+                <select
+                  value={stem.instrumentId}
+                  onChange={(e) =>
+                    setStemInstrument(stemId, e.target.value as InstrumentPresetId, applyAllStates)
+                  }
+                  className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500"
+                >
+                  <optgroup label="Dark Analog / Cyberpunk">
+                    {analogInstruments
+                      .filter((i) => i.isDrum === stem.isDrum)
                       .map((inst) => (
                         <option key={inst.id} value={inst.id}>
                           {inst.name}
                         </option>
                       ))}
                   </optgroup>
+                  <optgroup label="Retro 16-Bit / GM">
+                    {retroInstruments
+                      .filter((i) => i.isDrum === stem.isDrum)
+                      .map((inst) => (
+                        <option key={inst.id} value={inst.id}>
+                          {inst.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                  {!stem.isDrum && (
+                    <optgroup label="Acoustic / Plucked">
+                      {acousticInstruments.map((inst) => (
+                        <option key={inst.id} value={inst.id}>
+                          {inst.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {stem.isDrum && customDrumKits.length > 0 && (
+                    <optgroup label="Custom Drum Kits">
+                      {customDrumKits.map((kit) => (
+                        <option key={kit.id} value={kit.id}>
+                          🥁 {kit.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {customInstruments.some((inst) => inst.isDrum === stem.isDrum) && (
+                    <optgroup label="Custom Imported (.sf2 / .sfz / .wav)">
+                      {customInstruments
+                        .filter((inst) => inst.isDrum === stem.isDrum)
+                        .map((inst) => (
+                          <option key={inst.id} value={inst.id}>
+                            {inst.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+                {stem.isDrum && (
+                  <button
+                    onClick={() => {
+                      setActiveStem(stemId);
+                      setDrumKitBuilderOpen(true);
+                    }}
+                    className="px-1.5 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition"
+                    title="Mix & match custom drum pieces per pad (Kick, Snare, Hats, Perc)"
+                  >
+                    <Drum className="w-3 h-3" />
+                    Kit
+                  </button>
                 )}
-              </select>
+              </div>
 
               {/* Volume Slider */}
               <div

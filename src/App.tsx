@@ -11,6 +11,7 @@ import { InputDock } from './components/InputDock';
 import { MobilePlayPads } from './components/MobilePlayPads';
 import { MoodPresetModal } from './components/MoodPresetModal';
 import { InstrumentImportModal } from './components/InstrumentImportModal';
+import { DrumKitBuilderModal } from './components/DrumKitBuilderModal';
 import { ExportModal } from './components/ExportModal';
 import { FlowMapModal } from './components/FlowMapModal';
 import { SequenceModal } from './components/SequenceModal';
@@ -135,6 +136,7 @@ export const App: React.FC = () => {
 
       <MoodPresetModal />
       <InstrumentImportModal />
+      <DrumKitBuilderModal />
       <ExportModal />
       <FlowMapModal />
       <SequenceModal />
