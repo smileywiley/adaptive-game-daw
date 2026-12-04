@@ -131,7 +131,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] font-mono text-zinc-500">B{chord.bar + 1}</span>
                     <span className="text-sm font-bold text-zinc-100">
-                      {formatChordName(chord)}
+                      {formatChordName(chord, section.root, section.scaleId)}
                     </span>
                     <span className="text-[11px] font-mono font-semibold text-amber-300">
                       {chord.romanNumeral}
@@ -216,7 +216,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
                         isCurrent ? 'text-amber-200' : 'text-zinc-100 group-hover:text-amber-300'
                       }`}
                     >
-                      {formatChordName(opt)}
+                      {formatChordName(opt, section.root, section.scaleId)}
                     </span>
                     <span className="text-[11px] font-mono text-amber-400">{opt.romanNumeral}</span>
                   </div>
@@ -236,7 +236,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
             <div className="mt-3 pt-2.5 border-t border-zinc-800">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  Chord Flavor ({formatChordName(activeBarChord)})
+                  Chord Flavor ({formatChordName(activeBarChord, section.root, section.scaleId)})
                 </span>
                 <span className="text-[9px] text-zinc-500">Swap color while keeping root</span>
               </div>
@@ -372,7 +372,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
                   <div className="text-left">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-bold text-zinc-100">
-                        {formatChordName(opt)}
+                        {formatChordName(opt, section.root, section.scaleId)}
                       </span>
                       <span className="text-xs font-mono text-amber-300">{opt.romanNumeral}</span>
                     </div>

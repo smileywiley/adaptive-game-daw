@@ -5,11 +5,11 @@ import { audioEngine } from '../audio/audioEngine';
 import { NoteRepeatHandle, startNoteRepeat } from '../audio/noteRepeat';
 import {
   formatChordName,
+  formatMidiForScale,
   getBeatsPerBar,
   getChordMidiVoicing,
   getNoteRole,
   getScaleChordOptions,
-  midiToNoteName,
   scaleDegreeToMidi,
 } from '../theory/musicTheory';
 import { DRUM_LANES, getSectionStemIds, NoteRepeatRate, StemId } from '../types/daw';
@@ -351,7 +351,7 @@ export const MobilePlayPads: React.FC = () => {
                   >
                     <div className="text-xs font-bold text-cyan-300 pointer-events-none">{chord.romanNumeral}</div>
                     <div className="text-[11px] font-mono text-zinc-200 pointer-events-none">
-                      {formatChordName(chord)}
+                      {formatChordName(chord, section.root, section.scaleId)}
                     </div>
                   </button>
                 );
@@ -409,7 +409,7 @@ export const MobilePlayPads: React.FC = () => {
                     }`}
                   >
                     <span className="text-base font-bold font-mono pointer-events-none">
-                      {midiToNoteName(midi)}
+                      {formatMidiForScale(midi, section.root, section.scaleId)}
                     </span>
                     {badge ? (
                       <span

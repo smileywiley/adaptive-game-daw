@@ -4,9 +4,9 @@ import { useDawStore } from '../store/useDawStore';
 import { SCALE_LOCK_KEYS } from '../hooks/useQwertyInput';
 import {
   formatChordName,
+  formatMidiForScale,
   getChordMidiVoicing,
   getScaleChordOptions,
-  midiToNoteName,
   scaleDegreeToMidi,
 } from '../theory/musicTheory';
 import { audioEngine } from '../audio/audioEngine';
@@ -138,7 +138,9 @@ export const InputDock: React.FC = () => {
                   }`}
                 >
                   <div className="text-[9px] font-mono opacity-60">{k.toUpperCase()}</div>
-                  <div className="text-[11px] font-bold font-mono">{midiToNoteName(midi)}</div>
+                  <div className="text-[11px] font-bold font-mono">
+                    {formatMidiForScale(midi, section.root, section.scaleId)}
+                  </div>
                 </button>
               );
             })}
@@ -154,7 +156,7 @@ export const InputDock: React.FC = () => {
             <button
               key={`${c.romanNumeral}_${idx}`}
               onMouseDown={() => triggerChord(idx)}
-              title={`${formatChordName(c)} (${c.romanNumeral}) — ${c.vibeLabel}`}
+              title={`${formatChordName(c, section.root, section.scaleId)} (${c.romanNumeral}) — ${c.vibeLabel}`}
               className="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-cyan-500/50 text-center transition cursor-pointer"
             >
               <div className="text-[9px] font-mono text-zinc-500">{idx + 1}</div>

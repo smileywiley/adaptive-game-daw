@@ -4,13 +4,13 @@ import { audioEngine } from '../audio/audioEngine';
 import { NoteRepeatHandle, startNoteRepeat } from '../audio/noteRepeat';
 import {
   buildArpPool,
+  formatMidiForScale,
   generateArpStepNotes,
   getBeatsPerBar,
   getNoteRole,
   getScaleMidiNotes,
   getScaleStepDelta,
   isPitchInScale,
-  midiToNoteName,
   shiftMidiByScaleSteps,
   snapMidiToScale,
 } from '../theory/musicTheory';
@@ -404,7 +404,7 @@ export const PianoRollCanvas: React.FC = () => {
         if (nw >= 26 && !activeStem.isDrum) {
           ctx.fillStyle = '#09090b';
           ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
-          ctx.fillText(midiToNoteName(n.midi), nx + 4, ny + nh - 4);
+          ctx.fillText(formatMidiForScale(n.midi, section.root, section.scaleId), nx + 4, ny + nh - 4);
         }
       }
 
@@ -586,7 +586,7 @@ export const PianoRollCanvas: React.FC = () => {
           ctx.font = isHovered || pc === 0
             ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
             : '10px ui-monospace, SFMono-Regular, monospace';
-          ctx.fillText(midiToNoteName(midi), NOTE_LABEL_X, y + rowHeight - 6);
+          ctx.fillText(formatMidiForScale(midi, section.root, section.scaleId), NOTE_LABEL_X, y + rowHeight - 6);
         }
 
         // Pass 2: Shorter Black keys drawn ON TOP of white keys on the left side
@@ -641,7 +641,7 @@ export const PianoRollCanvas: React.FC = () => {
           ctx.font = isHovered
             ? 'bold 10px ui-monospace, SFMono-Regular, monospace'
             : '10px ui-monospace, SFMono-Regular, monospace';
-          ctx.fillText(midiToNoteName(midi), NOTE_LABEL_X, y + rowHeight - 6);
+          ctx.fillText(formatMidiForScale(midi, section.root, section.scaleId), NOTE_LABEL_X, y + rowHeight - 6);
         }
       }
 
