@@ -234,7 +234,7 @@ export function getScalePitchClassNames(keyRoot: PitchClass, scaleId: ScaleId): 
     }
   }
   const preferFlats = flatCount > sharpCount;
-  const result = Array.from(preferFlats ? FLAT_NOTE_NAMES : SHARP_NOTE_NAMES);
+  const result: string[] = Array.from(preferFlats ? FLAT_NOTE_NAMES : SHARP_NOTE_NAMES);
 
   if (bestSpellings) {
     for (const s of bestSpellings) {
