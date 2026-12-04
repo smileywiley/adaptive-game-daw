@@ -1,6 +1,7 @@
 import * as Tone from 'tone';
 import { InstrumentPresetId, StemToneSettings } from '../types/daw';
 import { createCustomSamplerVoice, getCustomInstrumentById } from './customInstruments';
+import { createCustomDrumKitVoice, getCustomDrumKitById } from './customDrumKits';
 
 export interface InstrumentPresetMeta {
   id: InstrumentPresetId;
@@ -255,6 +256,13 @@ export function createInstrumentVoice(
   presetId: InstrumentPresetId,
   destination: Tone.ToneAudioNode,
 ): SynthVoiceWrapper {
+  if (presetId.startsWith('custom:kit_')) {
+    const kit = getCustomDrumKitById(presetId);
+    if (kit) {
+      return createCustomDrumKitVoice(presetId, kit, destination);
+    }
+  }
+
   if (presetId.startsWith('custom:')) {
     const custom = getCustomInstrumentById(presetId);
     if (custom) {

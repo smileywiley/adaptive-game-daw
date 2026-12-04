@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Drum,
   FolderUp,
   HelpCircle,
   Loader2,
@@ -61,6 +62,7 @@ export const InstrumentImportModal: React.FC = () => {
   const activeStemId = useDawStore((s) => s.activeStemId);
   const activeStem = section.stems[activeStemId];
   const setInstrumentModalOpen = useDawStore((s) => s.setInstrumentModalOpen);
+  const setDrumKitBuilderOpen = useDawStore((s) => s.setDrumKitBuilderOpen);
   const setStemInstrument = useDawStore((s) => s.setStemInstrument);
   const openHelpModal = useDawStore((s) => s.openHelpModal);
 
@@ -245,6 +247,31 @@ export const InstrumentImportModal: React.FC = () => {
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
+          {activeStem.isDrum && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Drum className="w-4 h-4 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-amber-200">
+                    Mix &amp; Match Custom Drum Kit Builder
+                  </div>
+                  <div className="text-[11px] text-amber-200/75">
+                    Pick a different kick, snare, hat, or perc per pad from built-in kits, loaded SoundFonts, or .wav files.
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setInstrumentModalOpen(false);
+                  setDrumKitBuilderOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold cursor-pointer shrink-0"
+              >
+                Open Kit Builder
+              </button>
+            </div>
+          )}
+
           {/* Dropzone */}
           <label
             onDragOver={(e) => e.preventDefault()}

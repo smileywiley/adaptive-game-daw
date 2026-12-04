@@ -131,6 +131,7 @@ interface DawState {
   // UI modals & drawers
   presetModalOpen: boolean;
   instrumentModalOpen: boolean;
+  drumKitBuilderOpen: boolean;
   exportModalOpen: boolean;
   flowMapOpen: boolean;
   sequenceModalOpen: boolean;
@@ -155,6 +156,7 @@ interface DawState {
   // Actions
   setPresetModalOpen: (open: boolean) => void;
   setInstrumentModalOpen: (open: boolean) => void;
+  setDrumKitBuilderOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setFlowMapOpen: (open: boolean) => void;
   setSequenceModalOpen: (open: boolean) => void;
@@ -337,6 +339,7 @@ export const useDawStore = create<DawState>((set, get) => ({
 
   presetModalOpen: false,
   instrumentModalOpen: false,
+  drumKitBuilderOpen: false,
   exportModalOpen: false,
   flowMapOpen: false,
   sequenceModalOpen: false,
@@ -362,6 +365,10 @@ export const useDawStore = create<DawState>((set, get) => ({
   setInstrumentModalOpen: (open) => {
     if (open && get().isPlaying) get().pausePlayback();
     set({ instrumentModalOpen: open });
+  },
+  setDrumKitBuilderOpen: (open) => {
+    if (open && get().isPlaying) get().pausePlayback();
+    set({ drumKitBuilderOpen: open });
   },
   setExportModalOpen: (open) => {
     if (open && get().isPlaying) get().pausePlayback();

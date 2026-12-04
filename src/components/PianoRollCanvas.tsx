@@ -692,6 +692,7 @@ export const PianoRollCanvas: React.FC = () => {
       if (
         state.presetModalOpen ||
         state.instrumentModalOpen ||
+        state.drumKitBuilderOpen ||
         state.exportModalOpen ||
         state.flowMapOpen ||
         state.sequenceModalOpen ||
