@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: ['main', 'experimental']
+    branches: ['main']
   workflow_dispatch:
     inputs:
       beta_ref:
