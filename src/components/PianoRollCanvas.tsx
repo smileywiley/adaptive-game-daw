@@ -674,6 +674,13 @@ export const PianoRollCanvas: React.FC = () => {
     selectedNoteIds,
   ]);
 
+  // Immediately redraw playhead when Stop or Seek moves it while paused/stopped
+  useEffect(() => {
+    return audioEngine.subscribePlayheadChange(() => {
+      renderCanvas();
+    });
+  }, [renderCanvas]);
+
   // Keyboard shortcuts for multi-note selection & pitch shifting
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

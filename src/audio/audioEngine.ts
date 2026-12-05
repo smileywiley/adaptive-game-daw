@@ -61,6 +61,18 @@ class DawAudioEngine {
   // Auto-flow handler for Intro -> Next Section, Outro -> Stop, or Song Sequence steps
   private autoFlowHandler: ((action: 'stop' | string, exactTime?: number) => void) | null = null;
   private sequenceMode = false;
+  private playheadListeners = new Set<() => void>();
+
+  subscribePlayheadChange(fn: () => void): () => void {
+    this.playheadListeners.add(fn);
+    return () => {
+      this.playheadListeners.delete(fn);
+    };
+  }
+
+  private notifyPlayheadChange(): void {
+    this.playheadListeners.forEach((fn) => fn());
+  }
 
   setAutoFlowHandler(handler: ((action: 'stop' | string, exactTime?: number) => void) | null): void {
     this.autoFlowHandler = handler;
@@ -641,6 +653,7 @@ class DawAudioEngine {
       voice?.releaseAll();
     }
     transport.seconds = (clamped * 60) / Math.max(40, this.currentBpm);
+    this.notifyPlayheadChange();
   }
 
   stop(): void {
@@ -659,6 +672,7 @@ class DawAudioEngine {
     for (const voice of Object.values(this.stingerVoices)) {
       voice?.releaseAll();
     }
+    this.notifyPlayheadChange();
   }
 
   pause(): void {
