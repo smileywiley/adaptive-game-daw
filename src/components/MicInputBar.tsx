@@ -13,7 +13,13 @@ import {
 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import { audioEngine } from '../audio/audioEngine';
-import { MicFrameData, MicListenerHandle, startMicListener } from '../audio/micInput';
+import {
+  GridSlotPitchSample,
+  MicFrameData,
+  MicListenerHandle,
+  resolveGridSlotPitch,
+  startMicListener,
+} from '../audio/micInput';
 import {
   formatMidiForScale,
   getBeatsPerBar,
@@ -41,6 +47,7 @@ export const MicInputBar: React.FC = () => {
   const togglePlay = useDawStore((s) => s.togglePlay);
   const pausePlayback = useDawStore((s) => s.pausePlayback);
   const addNotes = useDawStore((s) => s.addNotes);
+  const updateNote = useDawStore((s) => s.updateNote);
   const removeNotes = useDawStore((s) => s.removeNotes);
   const addLiveMidi = useDawStore((s) => s.addLiveMidi);
   const removeLiveMidi = useDawStore((s) => s.removeLiveMidi);
@@ -81,11 +88,23 @@ export const MicInputBar: React.FC = () => {
   const takeStemIdRef = useRef<StemId>(activeStemId);
   const micSafeActiveRef = useRef(false);
 
-  // Stability & held-note tracking refs for melodic mic recording
+  // Grid-slot pitch voting refs for clean, noise-free melodic recording
   const candidateMidiRef = useRef<number | null>(null);
   const candidateFramesRef = useRef(0);
-  const heldNoteRef = useRef<{ midi: number; startBeat: number; peakRms: number } | null>(null);
   const silentFramesRef = useRef(0);
+  const activeSlotRef = useRef<{
+    slotIdx: number;
+    samples: GridSlotPitchSample[];
+    totalFrames: number;
+    peakRms: number;
+  } | null>(null);
+  const lastCommittedSlotRef = useRef<{
+    noteId: string;
+    midi: number;
+    startBeat: number;
+    durationBeats: number;
+    endSlotIdx: number;
+  } | null>(null);
 
   // Keep latest reactive values accessible inside rAF handler
   const latestRef = useRef({
@@ -139,32 +158,68 @@ export const MicInputBar: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [micRecording, beatsPerBar]);
 
-  const commitHeldMelodicNote = (endBeatRaw?: number) => {
-    const held = heldNoteRef.current;
-    heldNoteRef.current = null;
-    if (!held) return;
+  const flushActiveMelodicSlot = () => {
+    const slot = activeSlotRef.current;
+    activeSlotRef.current = null;
+    if (!slot) return;
+
+    const winningMidi = resolveGridSlotPitch(slot.samples, slot.totalFrames);
+    if (winningMidi === null) {
+      // Silence breaks sustained notes so the next phrase starts a fresh note
+      lastCommittedSlotRef.current = null;
+      return;
+    }
 
     const { quantizeGrid: grid, totalBeats: loopBeats } = latestRef.current;
-    const rawEnd = endBeatRaw ?? audioEngine.getCurrentBeat();
-    let dur = rawEnd - held.startBeat;
-    if (dur < 0) dur += loopBeats; // Wrapped around loop end
-    const qStart = ((quantizeToGrid(held.startBeat, grid) % loopBeats) + loopBeats) % loopBeats;
-    const qDur = Math.max(grid, Math.min(loopBeats - qStart, quantizeToGrid(Math.max(grid, dur), grid)));
-    const velocity = Math.max(0.45, Math.min(0.95, 0.45 + held.peakRms * 3.5));
+    const slotStartBeat = slot.slotIdx * grid;
+    if (slotStartBeat < 0 || slotStartBeat >= loopBeats) {
+      lastCommittedSlotRef.current = null;
+      return;
+    }
 
+    const prev = lastCommittedSlotRef.current;
+    // If the user held the exact same pitch seamlessly into the next adjacent grid slot, extend the note
+    if (
+      prev &&
+      prev.midi === winningMidi &&
+      prev.endSlotIdx === slot.slotIdx &&
+      prev.startBeat + prev.durationBeats + grid <= loopBeats + 0.001
+    ) {
+      const nextDuration = prev.durationBeats + grid;
+      updateNote(takeStemIdRef.current, prev.noteId, { durationBeats: nextDuration }, true);
+      lastCommittedSlotRef.current = {
+        ...prev,
+        durationBeats: nextDuration,
+        endSlotIdx: slot.slotIdx + 1,
+      };
+      return;
+    }
+
+    const velocity = Math.max(0.45, Math.min(0.95, 0.45 + slot.peakRms * 3.5));
     const ids = addNotes(
       takeStemIdRef.current,
       [
         {
-          midi: held.midi,
-          startBeat: qStart,
-          durationBeats: qDur,
+          midi: winningMidi,
+          startBeat: slotStartBeat,
+          durationBeats: Math.min(grid, loopBeats - slotStartBeat),
           velocity,
         },
       ],
       true,
     );
-    takeNoteIdsRef.current.push(...ids);
+    if (ids.length > 0) {
+      takeNoteIdsRef.current.push(...ids);
+      lastCommittedSlotRef.current = {
+        noteId: ids[0],
+        midi: winningMidi,
+        startBeat: slotStartBeat,
+        durationBeats: Math.min(grid, loopBeats - slotStartBeat),
+        endSlotIdx: slot.slotIdx + 1,
+      };
+    } else {
+      lastCommittedSlotRef.current = null;
+    }
   };
 
   const clearLiveHighlight = () => {
@@ -186,7 +241,8 @@ export const MicInputBar: React.FC = () => {
     audioEngine.cancelCountIn();
     setCountInBeat(null);
     if (!micRecordingRef.current) return;
-    commitHeldMelodicNote();
+    flushActiveMelodicSlot();
+    lastCommittedSlotRef.current = null;
     micRecordingRef.current = false;
     setMicRecording(false);
     restoreMicSafeMute();
@@ -274,12 +330,14 @@ export const MicInputBar: React.FC = () => {
     }
 
     // --- MELODIC MODE ---
+    let mappedMidi: number | null = null;
     if (frame.midi !== null) {
       silentFramesRef.current = 0;
       const shifted = Math.max(24, Math.min(108, frame.midi + cur.octaveShift * 12));
       const mapped = cur.scaleLock
         ? snapMidiToScale(shifted, cur.sectionRoot, cur.sectionScaleId)
         : shifted;
+      mappedMidi = mapped;
 
       setDetectedMidi(mapped);
       setDetectedCents(frame.cents);
@@ -293,37 +351,15 @@ export const MicInputBar: React.FC = () => {
         liveHighlightMidiRef.current = mapped;
       }
 
-      // 2-frame stability filter (~33ms) to lock pitches quickly without vocal scoop glitches
+      // 2-frame stability filter for Live Pitch Finder & Stamp button
       if (candidateMidiRef.current === mapped) {
         candidateFramesRef.current += 1;
       } else {
         candidateMidiRef.current = mapped;
         candidateFramesRef.current = 1;
       }
-
       if (candidateFramesRef.current >= 2) {
         setLastStableMidi(mapped);
-        if (micRecordingRef.current) {
-          const held = heldNoteRef.current;
-          if (!held) {
-            heldNoteRef.current = {
-              midi: mapped,
-              startBeat: audioEngine.getCurrentBeat(),
-              peakRms: frame.rms,
-            };
-          } else if (held.midi === mapped) {
-            held.peakRms = Math.max(held.peakRms, frame.rms);
-          } else {
-            // Stable pitch change -> commit previous note and start new note
-            const nowBeat = audioEngine.getCurrentBeat();
-            commitHeldMelodicNote(nowBeat);
-            heldNoteRef.current = {
-              midi: mapped,
-              startBeat: nowBeat,
-              peakRms: frame.rms,
-            };
-          }
-        }
       }
     } else {
       silentFramesRef.current += 1;
@@ -335,9 +371,32 @@ export const MicInputBar: React.FC = () => {
         candidateMidiRef.current = null;
         candidateFramesRef.current = 0;
         clearLiveHighlight();
-        if (micRecordingRef.current && heldNoteRef.current) {
-          commitHeldMelodicNote();
-        }
+      }
+    }
+
+    // Grid-slot pitch averaging during live melodic Mic Record (eliminates vocal glide noise)
+    if (micRecordingRef.current) {
+      const beat = audioEngine.getCurrentBeat();
+      const slotIdx = Math.floor(beat / cur.quantizeGrid);
+      if (activeSlotRef.current && activeSlotRef.current.slotIdx !== slotIdx) {
+        flushActiveMelodicSlot();
+      }
+      if (!activeSlotRef.current) {
+        activeSlotRef.current = {
+          slotIdx,
+          samples: [],
+          totalFrames: 0,
+          peakRms: 0,
+        };
+      }
+      const slot = activeSlotRef.current;
+      slot.totalFrames += 1;
+      if (mappedMidi !== null) {
+        slot.samples.push({
+          midi: mappedMidi,
+          weight: (frame.pitch?.clarity ?? 0.8) * Math.max(0.005, frame.rms),
+        });
+        slot.peakRms = Math.max(slot.peakRms, frame.rms);
       }
     }
   };
@@ -367,7 +426,8 @@ export const MicInputBar: React.FC = () => {
     setLastTake(null);
     takeNoteIdsRef.current = [];
     takeStemIdRef.current = activeStemId;
-    heldNoteRef.current = null;
+    activeSlotRef.current = null;
+    lastCommittedSlotRef.current = null;
     candidateMidiRef.current = null;
     candidateFramesRef.current = 0;
     silentFramesRef.current = 0;

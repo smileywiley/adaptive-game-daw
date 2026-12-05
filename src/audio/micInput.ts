@@ -110,6 +110,39 @@ export function frequencyToMidiAndCents(freq: number): MidiAndCents {
   return { midi, cents };
 }
 
+export interface GridSlotPitchSample {
+  midi: number;
+  weight: number; // clarity * rms
+}
+
+/**
+ * Picks the single dominant MIDI pitch inside a grid slot (1/4, 1/8, or 1/16 beat)
+ * using clarity-and-loudness weighted voting, ignoring brief vocal glides/scoops.
+ * Returns null if the slot was mostly silent.
+ */
+export function resolveGridSlotPitch(
+  samples: GridSlotPitchSample[],
+  totalFrames: number,
+): number | null {
+  if (samples.length < 2) return null;
+  if (totalFrames > 0 && samples.length / totalFrames < 0.22) return null;
+
+  const scores = new Map<number, number>();
+  for (const s of samples) {
+    scores.set(s.midi, (scores.get(s.midi) ?? 0) + Math.max(0.0001, s.weight));
+  }
+
+  let bestMidi: number | null = null;
+  let bestScore = -1;
+  for (const [midi, score] of scores.entries()) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestMidi = midi;
+    }
+  }
+  return bestMidi;
+}
+
 /**
  * Classifies a percussive onset into 3 beatbox/drum buckets based on FFT band energy:
  * - Low dominant (60–280 Hz: "buh", desk thump) -> Kick (36)
