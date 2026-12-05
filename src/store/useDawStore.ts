@@ -258,7 +258,7 @@ interface DawState {
   renameStem: (stemId: StemId, name: string) => void;
 
   // Notes
-  addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[]) => string[];
+  addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[], suppressCurrentPass?: boolean) => string[];
   updateNote: (stemId: StemId, noteId: string, patch: Partial<MidiNote>, commit?: boolean) => void;
   moveNotesBatch: (
     stemId: StemId,
@@ -1458,7 +1458,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({ project: nextProject });
   },
 
-  addNotes: (stemId, newNotes) => {
+  addNotes: (stemId, newNotes, suppressCurrentPass = false) => {
     if (newNotes.length === 0) return [];
     const prev = get().project;
     const totalBeats = get().getActiveSection().bars * getBeatsPerBar(prev.timeSignature);
@@ -1490,8 +1490,10 @@ export const useDawStore = create<DawState>((set, get) => ({
       project: nextProject,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
-    if (get().isPlaying && get().isRecording && createdIds.length > 0) {
-      const suppressSec = Math.max(0.35, (60 / prev.bpm) * get().quantizeGrid * 0.75);
+    if (get().isPlaying && (get().isRecording || suppressCurrentPass) && createdIds.length > 0) {
+      const suppressSec = suppressCurrentPass
+        ? Math.max(0.6, (60 / prev.bpm) * Math.max(get().quantizeGrid, 1))
+        : Math.max(0.35, (60 / prev.bpm) * get().quantizeGrid * 0.75);
       audioEngine.suppressNotesForCurrentPass(createdIds, suppressSec);
     }
     syncAudio(nextProject);

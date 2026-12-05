@@ -37,7 +37,6 @@ export const MicInputBar: React.FC = () => {
   const activeStemId = useDawStore((s) => s.activeStemId);
   const scaleLock = useDawStore((s) => s.scaleLock);
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
-  const isPlaying = useDawStore((s) => s.isPlaying);
   const masterVolumeDb = useDawStore((s) => s.masterVolumeDb);
   const togglePlay = useDawStore((s) => s.togglePlay);
   const pausePlayback = useDawStore((s) => s.pausePlayback);
@@ -54,6 +53,7 @@ export const MicInputBar: React.FC = () => {
 
   const [micActive, setMicActive] = useState(false);
   const [micRecording, setMicRecording] = useState(false);
+  const [countInBeat, setCountInBeat] = useState<number | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
   const [micSafeMode, setMicSafeMode] = useState(true);
   // Sensitivity 0..100 (higher = more sensitive = lower RMS gate)
@@ -152,14 +152,18 @@ export const MicInputBar: React.FC = () => {
     const qDur = Math.max(grid, Math.min(loopBeats - qStart, quantizeToGrid(Math.max(grid, dur), grid)));
     const velocity = Math.max(0.45, Math.min(0.95, 0.45 + held.peakRms * 3.5));
 
-    const ids = addNotes(takeStemIdRef.current, [
-      {
-        midi: held.midi,
-        startBeat: qStart,
-        durationBeats: qDur,
-        velocity,
-      },
-    ]);
+    const ids = addNotes(
+      takeStemIdRef.current,
+      [
+        {
+          midi: held.midi,
+          startBeat: qStart,
+          durationBeats: qDur,
+          velocity,
+        },
+      ],
+      true,
+    );
     takeNoteIdsRef.current.push(...ids);
   };
 
@@ -179,6 +183,8 @@ export const MicInputBar: React.FC = () => {
   };
 
   const stopMicRecording = () => {
+    audioEngine.cancelCountIn();
+    setCountInBeat(null);
     if (!micRecordingRef.current) return;
     commitHeldMelodicNote();
     micRecordingRef.current = false;
@@ -214,6 +220,7 @@ export const MicInputBar: React.FC = () => {
       stopMic();
     }
     return () => {
+      audioEngine.cancelCountIn();
       listenerRef.current?.stop();
       listenerRef.current = null;
       if (liveHighlightMidiRef.current !== null) {
@@ -248,14 +255,18 @@ export const MicInputBar: React.FC = () => {
             ((quantizeToGrid(beat, cur.quantizeGrid) % cur.totalBeats) + cur.totalBeats) %
             cur.totalBeats;
           const vel = Math.max(0.45, Math.min(0.98, 0.45 + frame.rms * 3.8));
-          const ids = addNotes(takeStemIdRef.current, [
-            {
-              midi: hitMidi,
-              startBeat: qStart,
-              durationBeats: Math.min(0.25, cur.quantizeGrid),
-              velocity: vel,
-            },
-          ]);
+          const ids = addNotes(
+            takeStemIdRef.current,
+            [
+              {
+                midi: hitMidi,
+                startBeat: qStart,
+                durationBeats: Math.min(0.25, cur.quantizeGrid),
+                velocity: vel,
+              },
+            ],
+            true,
+          );
           takeNoteIdsRef.current.push(...ids);
         }
       }
@@ -361,6 +372,19 @@ export const MicInputBar: React.FC = () => {
     candidateFramesRef.current = 0;
     silentFramesRef.current = 0;
 
+    // Pause current playback & seek to bar 1 for a clean 1-bar metronome count-in
+    if (useDawStore.getState().isPlaying) {
+      pausePlayback();
+    }
+    audioEngine.seekToBeat(0);
+
+    // Audible + visual 1-bar metronome count-in BEFORE muting speakers in Mic-Safe mode
+    const completed = await audioEngine.playCountIn(project.bpm, beatsPerBar, (b) => {
+      setCountInBeat(b);
+    });
+    setCountInBeat(null);
+    if (!completed) return;
+
     if (micSafeMode) {
       micSafeActiveRef.current = true;
       audioEngine.setMasterVolume(masterVolumeDb, true);
@@ -369,7 +393,7 @@ export const MicInputBar: React.FC = () => {
     micRecordingRef.current = true;
     setMicRecording(true);
 
-    if (!isPlaying) {
+    if (!useDawStore.getState().isPlaying) {
       await togglePlay();
     }
   };
@@ -595,18 +619,33 @@ export const MicInputBar: React.FC = () => {
 
         {/* Rec Mic / Stop Button */}
         <button
-          onClick={() => (micRecording ? stopMicRecording() : void startMicRecording())}
+          onClick={() =>
+            micRecording || countInBeat !== null ? stopMicRecording() : void startMicRecording()
+          }
           className={`flex items-center gap-1.5 px-3 py-1 rounded-md border text-xs font-bold cursor-pointer transition ${
             micRecording
               ? 'bg-rose-500 border-rose-400 text-white animate-pulse'
-              : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/50 text-rose-200'
+              : countInBeat !== null
+                ? 'bg-amber-500 border-amber-400 text-zinc-950 animate-pulse'
+                : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/50 text-rose-200'
           }`}
-          title={micRecording ? 'Stop microphone recording' : 'Record live from mic onto this stem'}
+          title={
+            micRecording
+              ? 'Stop microphone recording'
+              : countInBeat !== null
+                ? 'Cancel count-in'
+                : '1-bar metronome count-in then record live from mic'
+          }
         >
           {micRecording ? (
             <>
               <Square className="w-3 h-3 fill-current" />
               <span>Stop Rec</span>
+            </>
+          ) : countInBeat !== null ? (
+            <>
+              <Square className="w-3 h-3 fill-current" />
+              <span>Count-in {countInBeat}...</span>
             </>
           ) : (
             <>
@@ -657,6 +696,30 @@ export const MicInputBar: React.FC = () => {
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* Visual Count-In Bar */}
+      {countInBeat !== null && (
+        <div className="flex items-center gap-2 text-[11px] bg-amber-500/15 border border-amber-500/40 rounded-md px-2.5 py-1">
+          <span className="text-amber-200 font-bold">Get Ready — Count-In:</span>
+          <div className="flex items-center gap-1.5">
+            {Array.from({ length: beatsPerBar }, (_, i) => (
+              <span
+                key={i}
+                className={`w-6 h-5 rounded flex items-center justify-center font-mono font-bold text-xs transition ${
+                  countInBeat === i + 1
+                    ? 'bg-amber-400 text-zinc-950 scale-110'
+                    : 'bg-zinc-800 text-zinc-500'
+                }`}
+              >
+                {i + 1}
+              </span>
+            ))}
+          </div>
+          <span className="text-[10px] text-amber-200/80 ml-auto">
+            Recording starts right on Beat 1
+          </span>
+        </div>
+      )}
 
       {/* Visual Beat Flash Bar (visible while recording in Mic-Safe mode) */}
       {micRecording && micSafeMode && (
