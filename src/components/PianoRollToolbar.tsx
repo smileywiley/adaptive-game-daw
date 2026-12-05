@@ -188,7 +188,7 @@ export const PianoRollToolbar: React.FC = () => {
           <button
             onClick={() => duplicateNotes(activeStemId, selectedNoteIds)}
             className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-cyan-300 cursor-pointer transition"
-            title="Duplicate selected notes right after the selection (Ctrl/Cmd + D)"
+            title="Duplicate selected notes onto the next bar, preserving rests (Ctrl/Cmd + D)"
           >
             <Copy className="w-3 h-3" />
             Dup

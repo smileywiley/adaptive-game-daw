@@ -1117,12 +1117,10 @@ export const useDawStore = create<DawState>((set, get) => ({
     const totalBeats = sec.bars * beatsPerBar;
     const minStart = Math.min(...selected.map((n) => n.startBeat));
     const maxEnd = Math.max(...selected.map((n) => n.startBeat + n.durationBeats));
-    const rawSpan = maxEnd - minStart;
-    // Align duplicate offset cleanly to beats or bars so loops stay rhythmic
-    const shiftBeats =
-      rawSpan >= beatsPerBar
-        ? Math.ceil(rawSpan / beatsPerBar) * beatsPerBar
-        : Math.max(get().quantizeGrid, Math.ceil(rawSpan / get().quantizeGrid) * get().quantizeGrid);
+    // Shift by whole bars spanned by the selection so leading & trailing silence/rests stay intact
+    const startBar = Math.floor(minStart / beatsPerBar);
+    const endBar = Math.floor(Math.max(minStart, maxEnd - 0.001) / beatsPerBar);
+    const shiftBeats = (endBar - startBar + 1) * beatsPerBar;
 
     const copies: MidiNote[] = [];
     for (const n of selected) {
