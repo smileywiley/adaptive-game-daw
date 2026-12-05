@@ -382,6 +382,9 @@ export const PianoRollCanvas: React.FC = () => {
           fill = '#71717a';
         }
 
+        const velNorm = Math.max(0.15, Math.min(1, n.velocity ?? 0.85));
+        ctx.save();
+        ctx.globalAlpha = 0.42 + velNorm * 0.58;
         ctx.fillStyle = fill;
         ctx.beginPath();
         ctx.roundRect(nx, ny, nw, nh, 4);
@@ -390,6 +393,14 @@ export const PianoRollCanvas: React.FC = () => {
         // Top highlight bevel
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
         ctx.fillRect(nx + 2, ny + 1, Math.max(2, nw - 4), 2);
+        ctx.restore();
+
+        // Subtle bottom velocity indicator bar (shows ghost notes vs accents clearly)
+        const velBarW = Math.max(2, Math.round((nw - 4) * velNorm));
+        ctx.fillStyle = 'rgba(9,9,11,0.38)';
+        ctx.fillRect(nx + 2, ny + nh - 3, Math.max(2, nw - 4), 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.fillRect(nx + 2, ny + nh - 3, velBarW, 2);
 
         // Selected note crisp outline
         if (selectedSet.has(n.id)) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   Copy,
   Eraser,
   FoldVertical,
@@ -55,6 +56,7 @@ export const PianoRollToolbar: React.FC = () => {
   const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
 
   const [scaleLockFlashing, setScaleLockFlashing] = useState(false);
+  const [feelMenuOpen, setFeelMenuOpen] = useState(false);
 
   useEffect(() => {
     if (scaleLockFlashCount === 0) return;
@@ -74,6 +76,7 @@ export const PianoRollToolbar: React.FC = () => {
   const shiftNotesPitch = useDawStore((s) => s.shiftNotesPitch);
   const duplicateNotes = useDawStore((s) => s.duplicateNotes);
   const chopNotes = useDawStore((s) => s.chopNotes);
+  const applyDynamicsPreset = useDawStore((s) => s.applyDynamicsPreset);
   const copyBarToAllBars = useDawStore((s) => s.copyBarToAllBars);
   const fillSectionWithArp = useDawStore((s) => s.fillSectionWithArp);
 
@@ -206,6 +209,21 @@ export const PianoRollToolbar: React.FC = () => {
             </button>
           )
         )}
+
+        {/* 1-Click Dynamics & Feel Presets Toggle */}
+        <button
+          disabled={activeStem.notes.length === 0}
+          onClick={() => setFeelMenuOpen((v) => !v)}
+          className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium disabled:opacity-30 cursor-pointer transition ${
+            feelMenuOpen
+              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+              : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-emerald-300'
+          }`}
+          title={`Shape velocity & dynamics on ${shiftTargetLabel} (Humanize, Beat Accents, Ramp Up, Fade Out)`}
+        >
+          <Activity className="w-3 h-3" />
+          Feel
+        </button>
 
         {selectedNoteIds.length > 0 && (
           <button
@@ -409,6 +427,61 @@ export const PianoRollToolbar: React.FC = () => {
           >
             <Sparkles className="w-3 h-3" />
             Fill All Bars
+          </button>
+        </div>
+      )}
+      {/* 1-Click Dynamics & Velocity Variation Bar */}
+      {feelMenuOpen && (
+        <div className="w-full pt-1.5 mt-0.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+              <Activity className="w-3 h-3" />
+              Dynamics ({shiftTargetLabel}):
+            </span>
+            {[
+              {
+                id: 'humanize' as const,
+                label: 'Humanize',
+                hint: 'Add subtle organic ±16% hit variation so loops feel played by a human',
+              },
+              {
+                id: 'accent_groove' as const,
+                label: 'Beat Accents',
+                hint: 'Loud Beat 1 & quarter beats, softer 8ths & quiet 16th ghost notes',
+              },
+              {
+                id: 'ramp_up' as const,
+                label: 'Ramp Up',
+                hint: 'Smooth crescendo from soft to loud (great for snare rolls & build-ups)',
+              },
+              {
+                id: 'fade_out' as const,
+                label: 'Fade Out',
+                hint: 'Smooth decrescendo from loud to soft (great for tails & outros)',
+              },
+              {
+                id: 'reset' as const,
+                label: 'Reset Flat',
+                hint: 'Reset all targeted notes back to uniform 85% velocity',
+              },
+            ].map((p) => (
+              <button
+                key={p.id}
+                disabled={activeStem.notes.length === 0}
+                onClick={() => applyDynamicsPreset(activeStemId, targetIds, p.id)}
+                title={p.hint}
+                className="px-2 py-0.5 rounded bg-zinc-950 hover:bg-emerald-500/20 border border-zinc-800 hover:border-emerald-500/50 text-[11px] font-medium text-zinc-200 hover:text-emerald-200 disabled:opacity-30 cursor-pointer transition"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => setFeelMenuOpen(false)}
+            className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+            title="Close Dynamics bar"
+          >
+            <X className="w-3 h-3" />
           </button>
         </div>
       )}

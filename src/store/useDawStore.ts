@@ -227,6 +227,11 @@ interface DawState {
   clearStemNotes: (stemId: StemId) => void;
   duplicateNotes: (stemId: StemId, noteIds: string[]) => void;
   chopNotes: (stemId: StemId, noteIds: string[] | null, sliceBeats: number) => void;
+  applyDynamicsPreset: (
+    stemId: StemId,
+    noteIds: string[] | null,
+    preset: 'humanize' | 'accent_groove' | 'ramp_up' | 'fade_out' | 'reset',
+  ) => void;
   copyBarToAllBars: (stemId: StemId, sourceBar?: number) => void;
   snapOffKeyNotes: (stemId: StemId) => void;
 
@@ -1193,6 +1198,73 @@ export const useDawStore = create<DawState>((set, get) => ({
     set((state) => ({
       project: nextProject,
       selectedNoteIds: [],
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  applyDynamicsPreset: (stemId, noteIds, preset) => {
+    const prev = get().project;
+    const sec = get().getActiveSection();
+    const stem = sec.stems[stemId];
+    if (!stem || stem.notes.length === 0) return;
+
+    const targetSet = noteIds && noteIds.length > 0 ? new Set(noteIds) : null;
+    const targets = stem.notes.filter((n) => !targetSet || targetSet.has(n.id));
+    if (targets.length === 0) return;
+
+    const beatsPerBar = getBeatsPerBar(prev.timeSignature);
+    // Compute time span for Ramp Up / Fade Out curves
+    const minBeat = Math.min(...targets.map((n) => n.startBeat));
+    const maxBeat = Math.max(...targets.map((n) => n.startBeat));
+    const span = Math.max(0.001, maxBeat - minBeat);
+
+    const updatedNotes = stem.notes.map((n) => {
+      if (targetSet && !targetSet.has(n.id)) return n;
+
+      let nextVel = n.velocity;
+      if (preset === 'humanize') {
+        // Organic ±16% variation around current velocity (or 0.78 center)
+        const base = Math.max(0.45, Math.min(0.92, n.velocity));
+        const jitter = (Math.random() * 2 - 1) * 0.16;
+        nextVel = Math.max(0.28, Math.min(0.98, base + jitter));
+      } else if (preset === 'accent_groove') {
+        const beatInBar = ((n.startBeat % beatsPerBar) + beatsPerBar) % beatsPerBar;
+        const distToBar = Math.min(beatInBar, beatsPerBar - beatInBar);
+        const distToQuarter = Math.min(beatInBar % 1, 1 - (beatInBar % 1));
+        const distToEighth = Math.min(beatInBar % 0.5, 0.5 - (beatInBar % 0.5));
+        if (distToBar < 0.05) {
+          nextVel = 0.96; // Beat 1 accent
+        } else if (distToQuarter < 0.05) {
+          nextVel = 0.84; // Quarter-note pulse / backbeat
+        } else if (distToEighth < 0.05) {
+          nextVel = 0.58; // Soft 8th off-beat
+        } else {
+          nextVel = 0.38; // Ghost 16th note
+        }
+      } else if (preset === 'ramp_up') {
+        const t = targets.length === 1 ? 1 : (n.startBeat - minBeat) / span;
+        nextVel = 0.28 + t * 0.7;
+      } else if (preset === 'fade_out') {
+        const t = targets.length === 1 ? 0.35 : (n.startBeat - minBeat) / span;
+        nextVel = 0.96 - t * 0.7;
+      } else if (preset === 'reset') {
+        nextVel = 0.85;
+      }
+
+      return { ...n, velocity: Math.round(nextVel * 100) / 100 };
+    });
+
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      stems: {
+        ...s.stems,
+        [stemId]: { ...s.stems[stemId], notes: updatedNotes },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
     syncAudio(nextProject);
