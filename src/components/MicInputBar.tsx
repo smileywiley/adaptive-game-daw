@@ -57,7 +57,7 @@ export const MicInputBar: React.FC = () => {
   const [micError, setMicError] = useState<string | null>(null);
   const [micSafeMode, setMicSafeMode] = useState(true);
   // Sensitivity 0..100 (higher = more sensitive = lower RMS gate)
-  const [sensitivity, setSensitivity] = useState(65);
+  const [sensitivity, setSensitivity] = useState(75);
   const [octaveShift, setOctaveShift] = useState<number>(stemRole === 'bass' ? -1 : 0);
   const [drumMode, setDrumMode] = useState<DrumMicMode>('single');
   const [selectedDrumLane, setSelectedDrumLane] = useState<number>(36);
@@ -122,7 +122,7 @@ export const MicInputBar: React.FC = () => {
 
   // Update sensitivity gate live
   useEffect(() => {
-    const gate = 0.085 - (sensitivity / 100) * 0.077; // 0 -> 0.085, 100 -> 0.008
+    const gate = 0.045 - (sensitivity / 100) * 0.041; // 0 -> 0.045, 75 -> 0.014, 100 -> 0.004
     listenerRef.current?.setThreshold(gate);
   }, [sensitivity]);
 
@@ -282,7 +282,7 @@ export const MicInputBar: React.FC = () => {
         liveHighlightMidiRef.current = mapped;
       }
 
-      // 3-frame stability filter to avoid vocal scoop glitches
+      // 2-frame stability filter (~33ms) to lock pitches quickly without vocal scoop glitches
       if (candidateMidiRef.current === mapped) {
         candidateFramesRef.current += 1;
       } else {
@@ -290,7 +290,7 @@ export const MicInputBar: React.FC = () => {
         candidateFramesRef.current = 1;
       }
 
-      if (candidateFramesRef.current >= 3) {
+      if (candidateFramesRef.current >= 2) {
         setLastStableMidi(mapped);
         if (micRecordingRef.current) {
           const held = heldNoteRef.current;
@@ -315,13 +315,14 @@ export const MicInputBar: React.FC = () => {
         }
       }
     } else {
-      setDetectedMidi(null);
-      setDetectedCents(0);
-      candidateMidiRef.current = null;
-      candidateFramesRef.current = 0;
       silentFramesRef.current += 1;
-
-      if (silentFramesRef.current >= 3) {
+      if (silentFramesRef.current >= 2) {
+        setDetectedMidi(null);
+        setDetectedCents(0);
+      }
+      if (silentFramesRef.current >= 5) {
+        candidateMidiRef.current = null;
+        candidateFramesRef.current = 0;
         clearLiveHighlight();
         if (micRecordingRef.current && heldNoteRef.current) {
           commitHeldMelodicNote();
@@ -334,7 +335,7 @@ export const MicInputBar: React.FC = () => {
     if (listenerRef.current) return true;
     setMicError(null);
     try {
-      const gate = 0.085 - (sensitivity / 100) * 0.077;
+      const gate = 0.045 - (sensitivity / 100) * 0.041;
       const handle = await startMicListener(handleMicFrame, gate);
       listenerRef.current = handle;
       setMicActive(true);

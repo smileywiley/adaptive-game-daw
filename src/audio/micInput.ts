@@ -22,19 +22,27 @@ export function detectPitchYin(
   sampleRate: number,
   minHz = 65,
   maxHz = 1400,
-  threshold = 0.16,
+  threshold = 0.22,
 ): PitchDetectionResult | null {
   const halfLen = Math.floor(buffer.length / 2);
   const minTau = Math.max(2, Math.floor(sampleRate / maxHz));
   const maxTau = Math.min(halfLen - 1, Math.floor(sampleRate / minHz));
   if (maxTau <= minTau) return null;
 
-  // Step 1 & 2: Difference function d(tau)
+  // Remove DC offset (common on phone & USB mics) so autocorrelation isn't skewed
+  let mean = 0;
+  for (let i = 0; i < buffer.length; i++) mean += buffer[i];
+  mean /= buffer.length;
+
+  const centered = new Float32Array(buffer.length);
+  for (let i = 0; i < buffer.length; i++) centered[i] = buffer[i] - mean;
+
+  // Step 1 & 2: Difference function d(tau) MUST start at tau = 1 so CMNDF runningSum is accurate
   const diff = new Float32Array(maxTau + 1);
-  for (let tau = minTau; tau <= maxTau; tau++) {
+  for (let tau = 1; tau <= maxTau; tau++) {
     let sum = 0;
     for (let i = 0; i < halfLen; i++) {
-      const delta = buffer[i] - buffer[i + tau];
+      const delta = centered[i] - centered[i + tau];
       sum += delta * delta;
     }
     diff[tau] = sum;
@@ -61,7 +69,7 @@ export function detectPitchYin(
     }
   }
 
-  // Fallback: global minimum if still reasonably periodic
+  // Fallback: global minimum if still reasonably periodic (handles breathy humming)
   if (bestTau === -1) {
     let minVal = 1;
     for (let tau = minTau; tau <= maxTau; tau++) {
@@ -70,7 +78,7 @@ export function detectPitchYin(
         bestTau = tau;
       }
     }
-    if (bestTau === -1 || minVal > 0.28) return null;
+    if (bestTau === -1 || minVal > 0.42) return null;
   }
 
   // Step 5: Parabolic interpolation around bestTau for sub-sample precision
@@ -173,7 +181,7 @@ export interface MicListenerHandle {
  */
 export async function startMicListener(
   onFrame: (frame: MicFrameData) => void,
-  initialGate = 0.025,
+  initialGate = 0.012,
 ): Promise<MicListenerHandle> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('Microphone access is not supported in this browser.');
@@ -185,7 +193,7 @@ export async function startMicListener(
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: false,
+        autoGainControl: true,
       },
     });
   } catch {
@@ -219,18 +227,21 @@ export async function startMicListener(
     analyser.getFloatTimeDomainData(timeBuf);
     analyser.getByteFrequencyData(freqBuf);
 
-    // Compute RMS loudness
+    // Compute DC-centered RMS loudness
+    let mean = 0;
+    for (let i = 0; i < timeBuf.length; i++) mean += timeBuf[i];
+    mean /= timeBuf.length;
     let sumSq = 0;
     for (let i = 0; i < timeBuf.length; i++) {
-      const s = timeBuf[i];
+      const s = timeBuf[i] - mean;
       sumSq += s * s;
     }
     const rms = Math.sqrt(sumSq / timeBuf.length);
 
     // Transient / drum onset detection with 95ms refractory cooldown
     const nowMs = performance.now();
-    const onsetThreshold = Math.max(rmsGate * 1.15, 0.018);
-    const isRisingEdge = rms > onsetThreshold && rms > prevRms * 1.45 + 0.006;
+    const onsetThreshold = Math.max(rmsGate * 1.15, 0.012);
+    const isRisingEdge = rms > onsetThreshold && rms > prevRms * 1.38 + 0.004;
     const onset = isRisingEdge && nowMs - lastOnsetMs >= 95;
     if (onset) {
       lastOnsetMs = nowMs;
@@ -243,7 +254,7 @@ export async function startMicListener(
 
     if (rms >= rmsGate) {
       pitch = detectPitchYin(timeBuf, audioCtx.sampleRate);
-      if (pitch && pitch.clarity >= 0.72) {
+      if (pitch && pitch.clarity >= 0.58) {
         const mc = frequencyToMidiAndCents(pitch.frequency);
         midi = mc.midi;
         cents = mc.cents;
@@ -262,7 +273,7 @@ export async function startMicListener(
 
   return {
     setThreshold: (nextGate: number) => {
-      rmsGate = Math.max(0.005, Math.min(0.25, nextGate));
+      rmsGate = Math.max(0.002, Math.min(0.2, nextGate));
     },
     stop: () => {
       stopped = true;
