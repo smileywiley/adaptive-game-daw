@@ -311,7 +311,7 @@ class DawMcpBridge {
             drums: { name: 'Extra Drums', shortLabel: 'DRM', color: '#fb7185', instrumentId: 'industrial_drum_kit' },
             voices: { name: 'Voices / Choir', shortLabel: 'VOX', color: '#e879f9', instrumentId: 'dark_analog_pad' },
             pad: { name: 'Strings / Pad', shortLabel: 'STR', color: '#60a5fa', instrumentId: 'dark_analog_pad' },
-            pulse: { name: 'Arp / Synth', shortLabel: 'ARP', color: '#34d399', instrumentId: 'stranger_arp_synth' },
+            pulse: { name: 'Arp / Synth', shortLabel: 'ARP', color: '#34d399', instrumentId: 'neon_arp_pluck' },
             bass: { name: 'Sub Bass', shortLabel: 'SUB', color: '#fbbf24', instrumentId: 'carpenter_pulse_bass' },
             lead: { name: 'Counter-Melody', shortLabel: 'LD2', color: '#38bdf8', instrumentId: 'dystopian_brass_lead' },
           };
