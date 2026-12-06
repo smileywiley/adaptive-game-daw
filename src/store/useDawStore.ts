@@ -39,6 +39,11 @@ import {
   snapMidiToScale,
 } from '../theory/musicTheory';
 import { audioEngine } from '../audio/audioEngine';
+import {
+  CustomDrumKitDefinition,
+  getCustomDrumKitById,
+  saveCustomDrumKit,
+} from '../audio/customDrumKits';
 
 const IS_BETA_BUILD =
   typeof window !== 'undefined' && window.location.pathname.includes('/beta/');
@@ -172,6 +177,7 @@ interface DawState {
   setSimIntensity: (intensity: number) => void;
   setRecordedScenario: (scenario: SimulationScenario | null) => void;
   loadMoodPreset: (presetId: string) => void;
+  setProjectName: (name: string) => void;
   createBlankSong: () => void;
   importProjectJson: (jsonText: string) => { ok: boolean; error?: string };
   exportProjectJson: () => string;
@@ -734,6 +740,14 @@ export const useDawStore = create<DawState>((set, get) => ({
     syncAudio(nextProject);
   },
 
+  setProjectName: (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const nextProject = { ...get().project, name: trimmed };
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+  },
+
   importProjectJson: (jsonText) => {
     try {
       const parsed: unknown = JSON.parse(jsonText);
@@ -742,6 +756,16 @@ export const useDawStore = create<DawState>((set, get) => ({
           ok: false,
           error: 'Invalid project file: missing required sections, chords, or stems.',
         };
+      }
+      // Restore any embedded Custom Drum Kit recipes bundled in the JSON file
+      const embedded = (parsed as unknown as { embeddedDrumKits?: unknown }).embeddedDrumKits;
+      if (Array.isArray(embedded)) {
+        for (const item of embedded) {
+          const kit = item as Partial<CustomDrumKitDefinition>;
+          if (kit && typeof kit.id === 'string' && kit.id.startsWith('custom:kit_') && typeof kit.name === 'string' && kit.pads) {
+            saveCustomDrumKit(kit.name, kit.pads, kit.id as `custom:kit_${string}`);
+          }
+        }
       }
       const nextActiveSec =
         parsed.sections.find((s) => s.id === parsed.activeSectionId) ?? parsed.sections[0];
@@ -760,7 +784,25 @@ export const useDawStore = create<DawState>((set, get) => ({
     }
   },
 
-  exportProjectJson: () => JSON.stringify(get().project, null, 2),
+  exportProjectJson: () => {
+    const project = get().project;
+    // Bundle any referenced Custom Drum Kit recipes so they travel with the exported JSON
+    const kitMap = new Map<string, CustomDrumKitDefinition>();
+    for (const sec of project.sections) {
+      for (const sid of getSectionStemIds(sec)) {
+        const instId = sec.stems[sid]?.instrumentId;
+        if (instId && instId.startsWith('custom:kit_') && !kitMap.has(instId)) {
+          const kit = getCustomDrumKitById(instId);
+          if (kit) kitMap.set(instId, kit);
+        }
+      }
+    }
+    const payload =
+      kitMap.size > 0
+        ? { ...project, embeddedDrumKits: Array.from(kitMap.values()) }
+        : project;
+    return JSON.stringify(payload, null, 2);
+  },
 
   setActiveStem: (stemId) =>
     set((state) => {

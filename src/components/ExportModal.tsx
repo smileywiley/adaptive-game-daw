@@ -99,9 +99,15 @@ export const ExportModal: React.FC = () => {
         <div className="p-5 space-y-4">
           {/* Summary */}
           <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs space-y-1">
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Project:</span>
-              <span className="font-semibold text-zinc-100">{project.name}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-400 shrink-0">Project:</span>
+              <input
+                type="text"
+                value={project.name}
+                onChange={(e) => useDawStore.getState().setProjectName(e.target.value)}
+                className="bg-zinc-900 border border-zinc-700 focus:border-amber-500 rounded px-2 py-0.5 text-right font-semibold text-zinc-100 focus:outline-none max-w-[240px] w-full"
+                title="Rename song before exporting"
+              />
             </div>
             <div className="flex justify-between">
               <span className="text-zinc-400">Sections / States:</span>

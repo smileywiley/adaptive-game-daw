@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Gamepad2, GitBranch, Grid3X3, Layers, ListOrdered, Music4 } from 'lucide-react';
 import { TransportBar } from './components/TransportBar';
+import { MissingInstrumentsBanner } from './components/MissingInstrumentsBanner';
 import { StemSidebar } from './components/StemSidebar';
 import { SectionTabsBar } from './components/SectionTabsBar';
 import { PianoRollToolbar } from './components/PianoRollToolbar';
@@ -50,6 +51,7 @@ export const App: React.FC = () => {
   return (
     <div className="h-[100dvh] w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
       <TransportBar />
+      <MissingInstrumentsBanner />
 
       {/* Main Studio Area: Full-screen tab on mobile (< md), side-by-side workspace on desktop (>= md) */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
