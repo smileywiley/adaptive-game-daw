@@ -2,7 +2,7 @@ import * as Tone from 'tone';
 import JSZip from 'jszip';
 import { Midi } from '@tonejs/midi';
 import { DawProject, getSectionStemIds, SongSection, StemTrack } from '../types/daw';
-import { getBeatsPerBar } from '../theory/musicTheory';
+import { applySwingToBeat, getBeatsPerBar } from '../theory/musicTheory';
 import { createInstrumentVoice } from '../audio/synthBank';
 import { encodeAudioBufferToWav } from './wavEncoder';
 import {
@@ -57,12 +57,14 @@ async function renderStemToWav(
     voice.setTone?.(stem.tone);
     voice.output.volume.value = stem.volumeDb;
 
+    const swing = section.swing ?? 0;
     const passes = isOneShot ? 1 : 2;
     for (let pass = 0; pass < passes; pass++) {
       const passOffsetSec = pass * loopSec;
       for (const note of stem.notes) {
         if (note.startBeat < 0 || note.startBeat >= loopBeats) continue;
-        const startSec = passOffsetSec + note.startBeat * secPerBeat;
+        const swungBeat = Math.min(loopBeats - 0.01, applySwingToBeat(note.startBeat, swing));
+        const startSec = passOffsetSec + swungBeat * secPerBeat;
         const durSec = Math.max(0.05, note.durationBeats * secPerBeat);
         voice.triggerAttackRelease(note.midi, durSec, startSec, note.velocity);
       }

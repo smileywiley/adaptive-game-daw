@@ -5,6 +5,7 @@ import { StemSidebar } from './components/StemSidebar';
 import { SectionTabsBar } from './components/SectionTabsBar';
 import { PianoRollToolbar } from './components/PianoRollToolbar';
 import { TheoryCoachBar } from './components/TheoryCoachBar';
+import { MicInputBar } from './components/MicInputBar';
 import { PianoRollCanvas } from './components/PianoRollCanvas';
 import { GameSimulatorPanel } from './components/GameSimulatorPanel';
 import { InputDock } from './components/InputDock';
@@ -66,6 +67,7 @@ export const App: React.FC = () => {
           <SectionTabsBar />
           <PianoRollToolbar />
           <TheoryCoachBar />
+          <MicInputBar />
           <PianoRollCanvas />
         </main>
 

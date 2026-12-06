@@ -10,7 +10,7 @@ import {
   TimeSignature,
   TransitionQuantization,
 } from '../types/daw';
-import { getBeatsPerBar, getChordMidiVoicing, midiToNoteName } from '../theory/musicTheory';
+import { applySwingToBeat, getBeatsPerBar, getChordMidiVoicing, midiToNoteName } from '../theory/musicTheory';
 import {
   computeBeatsUntilTransition,
   computeStemIntensityGain,
@@ -61,6 +61,18 @@ class DawAudioEngine {
   // Auto-flow handler for Intro -> Next Section, Outro -> Stop, or Song Sequence steps
   private autoFlowHandler: ((action: 'stop' | string, exactTime?: number) => void) | null = null;
   private sequenceMode = false;
+  private playheadListeners = new Set<() => void>();
+
+  subscribePlayheadChange(fn: () => void): () => void {
+    this.playheadListeners.add(fn);
+    return () => {
+      this.playheadListeners.delete(fn);
+    };
+  }
+
+  private notifyPlayheadChange(): void {
+    this.playheadListeners.forEach((fn) => fn());
+  }
 
   setAutoFlowHandler(handler: ((action: 'stop' | string, exactTime?: number) => void) | null): void {
     this.autoFlowHandler = handler;
@@ -342,9 +354,11 @@ class DawAudioEngine {
     for (const stemId of getSectionStemIds(section)) {
       const stem = section.stems[stemId];
       if (!stem) continue;
+      const swing = section.swing ?? 0;
       for (const note of stem.notes) {
         if (note.startBeat < 0 || note.startBeat >= this.loopBeats) continue;
-        const startTimeSec = note.startBeat * secPerBeat;
+        const swungBeat = Math.min(this.loopBeats - 0.01, applySwingToBeat(note.startBeat, swing));
+        const startTimeSec = swungBeat * secPerBeat;
         const durationSec = Math.max(0.05, note.durationBeats * secPerBeat);
 
         const eventId = transport.schedule((time) => {
@@ -641,6 +655,7 @@ class DawAudioEngine {
       voice?.releaseAll();
     }
     transport.seconds = (clamped * 60) / Math.max(40, this.currentBpm);
+    this.notifyPlayheadChange();
   }
 
   stop(): void {
@@ -659,6 +674,7 @@ class DawAudioEngine {
     for (const voice of Object.values(this.stingerVoices)) {
       voice?.releaseAll();
     }
+    this.notifyPlayheadChange();
   }
 
   pause(): void {

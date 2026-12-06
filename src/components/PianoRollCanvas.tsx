@@ -16,6 +16,7 @@ import {
 } from '../theory/musicTheory';
 import { DRUM_LANES, getSectionStemIds, MidiNote } from '../types/daw';
 import { ChordTrack } from './ChordTrack';
+import { VelocityLane } from './VelocityLane';
 
 const KEY_GUTTER_WIDTH = 108;
 const BLACK_KEY_WIDTH = 70;
@@ -89,6 +90,7 @@ export const PianoRollCanvas: React.FC = () => {
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
   const scaleLock = useDawStore((s) => s.scaleLock);
   const foldToScale = useDawStore((s) => s.foldToScale);
+  const velocityLaneOpen = useDawStore((s) => s.velocityLaneOpen);
   const arpSettings = useDawStore((s) => s.arpSettings);
   const activeLiveMidis = useDawStore((s) => s.activeLiveMidis);
   const highlightedLegendTier = useDawStore((s) => s.highlightedLegendTier);
@@ -382,6 +384,9 @@ export const PianoRollCanvas: React.FC = () => {
           fill = '#71717a';
         }
 
+        const velNorm = Math.max(0.15, Math.min(1, n.velocity ?? 0.85));
+        ctx.save();
+        ctx.globalAlpha = 0.42 + velNorm * 0.58;
         ctx.fillStyle = fill;
         ctx.beginPath();
         ctx.roundRect(nx, ny, nw, nh, 4);
@@ -390,6 +395,14 @@ export const PianoRollCanvas: React.FC = () => {
         // Top highlight bevel
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
         ctx.fillRect(nx + 2, ny + 1, Math.max(2, nw - 4), 2);
+        ctx.restore();
+
+        // Subtle bottom velocity indicator bar (shows ghost notes vs accents clearly)
+        const velBarW = Math.max(2, Math.round((nw - 4) * velNorm));
+        ctx.fillStyle = 'rgba(9,9,11,0.38)';
+        ctx.fillRect(nx + 2, ny + nh - 3, Math.max(2, nw - 4), 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.fillRect(nx + 2, ny + nh - 3, velBarW, 2);
 
         // Selected note crisp outline
         if (selectedSet.has(n.id)) {
@@ -673,6 +686,13 @@ export const PianoRollCanvas: React.FC = () => {
     highlightedLegendTier,
     selectedNoteIds,
   ]);
+
+  // Immediately redraw playhead when Stop or Seek moves it while paused/stopped
+  useEffect(() => {
+    return audioEngine.subscribePlayheadChange(() => {
+      renderCanvas();
+    });
+  }, [renderCanvas]);
 
   // Keyboard shortcuts for multi-note selection & pitch shifting
   useEffect(() => {
@@ -1487,6 +1507,17 @@ export const PianoRollCanvas: React.FC = () => {
           />
         </div>
       </div>
+
+      {velocityLaneOpen && (
+        <VelocityLane
+          keyGutterWidth={KEY_GUTTER_WIDTH}
+          beatWidthPx={BEAT_WIDTH_PX}
+          scrollLeft={scrollLeft}
+          totalBeats={totalBeats}
+          beatsPerBar={beatsPerBar}
+          viewportWidth={viewport.width}
+        />
+      )}
     </div>
   );
 };

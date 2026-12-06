@@ -132,6 +132,8 @@ interface DawState {
   presetModalOpen: boolean;
   instrumentModalOpen: boolean;
   drumKitBuilderOpen: boolean;
+  micBarOpen: boolean;
+  velocityLaneOpen: boolean;
   exportModalOpen: boolean;
   flowMapOpen: boolean;
   sequenceModalOpen: boolean;
@@ -157,6 +159,8 @@ interface DawState {
   setPresetModalOpen: (open: boolean) => void;
   setInstrumentModalOpen: (open: boolean) => void;
   setDrumKitBuilderOpen: (open: boolean) => void;
+  setMicBarOpen: (open: boolean) => void;
+  setVelocityLaneOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setFlowMapOpen: (open: boolean) => void;
   setSequenceModalOpen: (open: boolean) => void;
@@ -225,6 +229,17 @@ interface DawState {
   clearStemNotes: (stemId: StemId) => void;
   duplicateNotes: (stemId: StemId, noteIds: string[]) => void;
   chopNotes: (stemId: StemId, noteIds: string[] | null, sliceBeats: number) => void;
+  applyDynamicsPreset: (
+    stemId: StemId,
+    noteIds: string[] | null,
+    preset: 'humanize' | 'accent_groove' | 'ramp_up' | 'fade_out' | 'reset',
+  ) => void;
+  setSectionSwing: (swing: number) => void;
+  setNotesVelocityBatch: (
+    stemId: StemId,
+    updates: Array<{ id: string; velocity: number }>,
+    commit?: boolean,
+  ) => void;
   copyBarToAllBars: (stemId: StemId, sourceBar?: number) => void;
   snapOffKeyNotes: (stemId: StemId) => void;
 
@@ -256,7 +271,7 @@ interface DawState {
   renameStem: (stemId: StemId, name: string) => void;
 
   // Notes
-  addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[]) => string[];
+  addNotes: (stemId: StemId, notes: Omit<MidiNote, 'id'>[], suppressCurrentPass?: boolean) => string[];
   updateNote: (stemId: StemId, noteId: string, patch: Partial<MidiNote>, commit?: boolean) => void;
   moveNotesBatch: (
     stemId: StemId,
@@ -340,6 +355,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   presetModalOpen: false,
   instrumentModalOpen: false,
   drumKitBuilderOpen: false,
+  micBarOpen: false,
+  velocityLaneOpen: false,
   exportModalOpen: false,
   flowMapOpen: false,
   sequenceModalOpen: false,
@@ -370,6 +387,8 @@ export const useDawStore = create<DawState>((set, get) => ({
     if (open && get().isPlaying) get().pausePlayback();
     set({ drumKitBuilderOpen: open });
   },
+  setMicBarOpen: (open) => set({ micBarOpen: open }),
+  setVelocityLaneOpen: (open) => set({ velocityLaneOpen: open }),
   setExportModalOpen: (open) => {
     if (open && get().isPlaying) get().pausePlayback();
     set({ exportModalOpen: open });
@@ -1113,12 +1132,10 @@ export const useDawStore = create<DawState>((set, get) => ({
     const totalBeats = sec.bars * beatsPerBar;
     const minStart = Math.min(...selected.map((n) => n.startBeat));
     const maxEnd = Math.max(...selected.map((n) => n.startBeat + n.durationBeats));
-    const rawSpan = maxEnd - minStart;
-    // Align duplicate offset cleanly to beats or bars so loops stay rhythmic
-    const shiftBeats =
-      rawSpan >= beatsPerBar
-        ? Math.ceil(rawSpan / beatsPerBar) * beatsPerBar
-        : Math.max(get().quantizeGrid, Math.ceil(rawSpan / get().quantizeGrid) * get().quantizeGrid);
+    // Shift by whole bars spanned by the selection so leading & trailing silence/rests stay intact
+    const startBar = Math.floor(minStart / beatsPerBar);
+    const endBar = Math.floor(Math.max(minStart, maxEnd - 0.001) / beatsPerBar);
+    const shiftBeats = (endBar - startBar + 1) * beatsPerBar;
 
     const copies: MidiNote[] = [];
     for (const n of selected) {
@@ -1193,6 +1210,117 @@ export const useDawStore = create<DawState>((set, get) => ({
       selectedNoteIds: [],
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
+    syncAudio(nextProject);
+  },
+
+  applyDynamicsPreset: (stemId, noteIds, preset) => {
+    const prev = get().project;
+    const sec = get().getActiveSection();
+    const stem = sec.stems[stemId];
+    if (!stem || stem.notes.length === 0) return;
+
+    const targetSet = noteIds && noteIds.length > 0 ? new Set(noteIds) : null;
+    const targets = stem.notes.filter((n) => !targetSet || targetSet.has(n.id));
+    if (targets.length === 0) return;
+
+    const beatsPerBar = getBeatsPerBar(prev.timeSignature);
+    // Compute time span for Ramp Up / Fade Out curves
+    const minBeat = Math.min(...targets.map((n) => n.startBeat));
+    const maxBeat = Math.max(...targets.map((n) => n.startBeat));
+    const span = Math.max(0.001, maxBeat - minBeat);
+
+    const updatedNotes = stem.notes.map((n) => {
+      if (targetSet && !targetSet.has(n.id)) return n;
+
+      let nextVel = n.velocity;
+      if (preset === 'humanize') {
+        // Noticeable organic ±28% push-and-pull around current velocity
+        const base = Math.max(0.42, Math.min(0.86, n.velocity));
+        const jitter = (Math.random() * 2 - 1) * 0.28;
+        nextVel = Math.max(0.2, Math.min(0.98, base + jitter));
+      } else if (preset === 'accent_groove') {
+        const beatInBar = ((n.startBeat % beatsPerBar) + beatsPerBar) % beatsPerBar;
+        const distToBar = Math.min(beatInBar, beatsPerBar - beatInBar);
+        const distToQuarter = Math.min(beatInBar % 1, 1 - (beatInBar % 1));
+        const distToEighth = Math.min(beatInBar % 0.5, 0.5 - (beatInBar % 0.5));
+        if (distToBar < 0.05) {
+          nextVel = 0.98; // Strong Beat 1 accent
+        } else if (distToQuarter < 0.05) {
+          nextVel = 0.78; // Quarter-note pulse / backbeat
+        } else if (distToEighth < 0.05) {
+          nextVel = 0.38; // Soft 8th off-beat
+        } else {
+          nextVel = 0.18; // True ghost 16th hit (-14 dB contrast)
+        }
+      } else if (preset === 'ramp_up') {
+        const t = targets.length === 1 ? 1 : (n.startBeat - minBeat) / span;
+        nextVel = 0.15 + Math.pow(t, 1.35) * 0.83;
+      } else if (preset === 'fade_out') {
+        const t = targets.length === 1 ? 0.25 : (n.startBeat - minBeat) / span;
+        nextVel = 0.98 - Math.pow(t, 1.15) * 0.84;
+      } else if (preset === 'reset') {
+        nextVel = 0.85;
+      }
+
+      return { ...n, velocity: Math.round(nextVel * 100) / 100 };
+    });
+
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      stems: {
+        ...s.stems,
+        [stemId]: { ...s.stems[stemId], notes: updatedNotes },
+      },
+    }));
+    saveProjectToStorage(nextProject);
+    set((state) => ({
+      project: nextProject,
+      undoStack: [...state.undoStack.slice(-19), state.project.sections],
+    }));
+    syncAudio(nextProject);
+  },
+
+  setSectionSwing: (swing) => {
+    const clamped = Math.round(Math.max(0, Math.min(0.6, swing)) * 100) / 100;
+    const prev = get().project;
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      swing: clamped,
+    }));
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+    syncAudio(nextProject);
+  },
+
+  setNotesVelocityBatch: (stemId, updates, commit = false) => {
+    if (updates.length === 0) return;
+    const prev = get().project;
+    const map = new Map(
+      updates.map((u) => [u.id, Math.round(Math.max(0.1, Math.min(1, u.velocity)) * 100) / 100]),
+    );
+    const nextProject = updateActiveSection(prev, (s) => {
+      const stem = s.stems[stemId];
+      if (!stem) return s;
+      return {
+        ...s,
+        stems: {
+          ...s.stems,
+          [stemId]: {
+            ...stem,
+            notes: stem.notes.map((n) => (map.has(n.id) ? { ...n, velocity: map.get(n.id)! } : n)),
+          },
+        },
+      };
+    });
+    if (commit) {
+      saveProjectToStorage(nextProject);
+      set((state) => ({
+        project: nextProject,
+        undoStack: [...state.undoStack.slice(-19), state.project.sections],
+      }));
+    } else {
+      set({ project: nextProject });
+    }
     syncAudio(nextProject);
   },
 
@@ -1454,7 +1582,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({ project: nextProject });
   },
 
-  addNotes: (stemId, newNotes) => {
+  addNotes: (stemId, newNotes, suppressCurrentPass = false) => {
     if (newNotes.length === 0) return [];
     const prev = get().project;
     const totalBeats = get().getActiveSection().bars * getBeatsPerBar(prev.timeSignature);
@@ -1486,8 +1614,10 @@ export const useDawStore = create<DawState>((set, get) => ({
       project: nextProject,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
-    if (get().isPlaying && get().isRecording && createdIds.length > 0) {
-      const suppressSec = Math.max(0.35, (60 / prev.bpm) * get().quantizeGrid * 0.75);
+    if (get().isPlaying && (get().isRecording || suppressCurrentPass) && createdIds.length > 0) {
+      const suppressSec = suppressCurrentPass
+        ? Math.max(0.6, (60 / prev.bpm) * Math.max(get().quantizeGrid, 1))
+        : Math.max(0.35, (60 / prev.bpm) * get().quantizeGrid * 0.75);
       audioEngine.suppressNotesForCurrentPass(createdIds, suppressSec);
     }
     syncAudio(nextProject);
