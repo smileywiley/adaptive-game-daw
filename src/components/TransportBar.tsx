@@ -8,6 +8,7 @@ import {
   Music,
   Music2,
   Pause,
+  Pencil,
   Play,
   Plug,
   SlidersHorizontal,
@@ -65,10 +66,26 @@ export const TransportBar: React.FC = () => {
   const undo = useDawStore((s) => s.undo);
   const exportProjectJson = useDawStore((s) => s.exportProjectJson);
   const importProjectJson = useDawStore((s) => s.importProjectJson);
+  const setProjectName = useDawStore((s) => s.setProjectName);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(project.name);
   const [mcpStatus, setMcpStatus] = useState<McpConnectionStatus>(() => mcpBridge.getStatus());
+
+  useEffect(() => {
+    setDraftTitle(project.name);
+  }, [project.name]);
+
+  const commitTitle = () => {
+    if (draftTitle.trim()) {
+      setProjectName(draftTitle);
+    } else {
+      setDraftTitle(project.name);
+    }
+    setEditingTitle(false);
+  };
 
   useEffect(() => {
     return mcpBridge.subscribe(setMcpStatus);
@@ -142,19 +159,51 @@ export const TransportBar: React.FC = () => {
           </button>
         </div>
 
-        {/* Song Preset Pill + Beta indicator */}
-        <button
-          onClick={() => setPresetModalOpen(true)}
-          className="flex-1 min-w-0 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-medium cursor-pointer"
-        >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{project.name}</span>
-          {isBetaBuild && (
-            <span className="px-1 py-0.2 rounded bg-purple-500/30 text-[9px] font-mono font-bold text-purple-200 shrink-0">
-              BETA
-            </span>
+        {/* Editable Song Title + Mood Presets + Beta indicator */}
+        <div className="flex-1 min-w-0 flex items-center gap-1">
+          <button
+            onClick={() => setPresetModalOpen(true)}
+            className="p-1.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 cursor-pointer shrink-0"
+            title="Load Mood Preset or Blank Song"
+            aria-label="Mood Presets"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+          </button>
+          {editingTitle ? (
+            <input
+              type="text"
+              autoFocus
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitTitle();
+                if (e.key === 'Escape') {
+                  setDraftTitle(project.name);
+                  setEditingTitle(false);
+                }
+              }}
+              className="flex-1 min-w-0 bg-zinc-900 border border-amber-500 rounded px-2 py-1 text-xs font-semibold text-zinc-100 focus:outline-none"
+            />
+          ) : (
+            <button
+              onClick={() => {
+                setDraftTitle(project.name);
+                setEditingTitle(true);
+              }}
+              className="flex-1 min-w-0 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-100 text-xs font-medium cursor-pointer"
+              title="Tap to rename song"
+            >
+              <span className="truncate">{project.name}</span>
+              <Pencil className="w-3 h-3 text-zinc-500 shrink-0" />
+              {isBetaBuild && (
+                <span className="px-1 py-0.2 rounded bg-purple-500/30 text-[9px] font-mono font-bold text-purple-200 shrink-0">
+                  BETA
+                </span>
+              )}
+            </button>
           )}
-        </button>
+        </div>
 
         {/* Undo + Mobile Settings Drawer Toggle */}
         <div className="flex items-center gap-1 shrink-0">
@@ -345,14 +394,46 @@ export const TransportBar: React.FC = () => {
             </div>
           </div>
 
-          <button
-            onClick={() => setPresetModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium transition cursor-pointer"
-            title="Load a 1-click Mood & Progression Starter Template"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="max-w-[170px] truncate">{project.name}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            {editingTitle ? (
+              <input
+                type="text"
+                autoFocus
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                onBlur={commitTitle}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitTitle();
+                  if (e.key === 'Escape') {
+                    setDraftTitle(project.name);
+                    setEditingTitle(false);
+                  }
+                }}
+                className="w-44 bg-zinc-900 border border-amber-500 rounded-md px-2 py-1 text-xs font-semibold text-zinc-100 focus:outline-none"
+              />
+            ) : (
+              <button
+                onClick={() => {
+                  setDraftTitle(project.name);
+                  setEditingTitle(true);
+                }}
+                className="group flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-100 text-xs font-semibold transition cursor-pointer"
+                title="Click to rename song"
+              >
+                <span className="max-w-[160px] truncate">{project.name}</span>
+                <Pencil className="w-3 h-3 text-zinc-500 group-hover:text-amber-300 shrink-0" />
+              </button>
+            )}
+
+            <button
+              onClick={() => setPresetModalOpen(true)}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium transition cursor-pointer"
+              title="Load a 1-click Mood & Progression Starter Template or Blank Song"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Presets</span>
+            </button>
+          </div>
         </div>
 
       {/* Center: Transport + Tempo + Key/Scale */}
