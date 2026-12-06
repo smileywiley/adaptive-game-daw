@@ -258,7 +258,19 @@ class DawMcpBridge {
               const root = ((((c as { root: number }).root % 12) + 12) % 12) as PitchClass;
               const quality = ((c as { quality?: string }).quality ?? 'min') as ChordQuality;
               const romanNumeral = String((c as { romanNumeral?: string }).romanNumeral ?? 'i');
-              store.setBarChord(bar, { root, quality, romanNumeral });
+              const tensionLevel =
+                quality === 'dim' || quality === 'aug' || quality === 'dom7'
+                  ? 'high'
+                  : quality === 'sus2' || quality === 'sus4' || quality === 'min7' || quality === 'maj7'
+                    ? 'medium'
+                    : 'low';
+              store.setBarChord(bar, {
+                root,
+                quality,
+                romanNumeral,
+                tensionLevel,
+                vibeLabel: 'MCP Chord',
+              });
               updated++;
             }
           }
