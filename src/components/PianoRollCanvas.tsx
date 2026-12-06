@@ -16,6 +16,7 @@ import {
 } from '../theory/musicTheory';
 import { DRUM_LANES, getSectionStemIds, MidiNote } from '../types/daw';
 import { ChordTrack } from './ChordTrack';
+import { VelocityLane } from './VelocityLane';
 
 const KEY_GUTTER_WIDTH = 108;
 const BLACK_KEY_WIDTH = 70;
@@ -89,6 +90,7 @@ export const PianoRollCanvas: React.FC = () => {
   const quantizeGrid = useDawStore((s) => s.quantizeGrid);
   const scaleLock = useDawStore((s) => s.scaleLock);
   const foldToScale = useDawStore((s) => s.foldToScale);
+  const velocityLaneOpen = useDawStore((s) => s.velocityLaneOpen);
   const arpSettings = useDawStore((s) => s.arpSettings);
   const activeLiveMidis = useDawStore((s) => s.activeLiveMidis);
   const highlightedLegendTier = useDawStore((s) => s.highlightedLegendTier);
@@ -1505,6 +1507,17 @@ export const PianoRollCanvas: React.FC = () => {
           />
         </div>
       </div>
+
+      {velocityLaneOpen && (
+        <VelocityLane
+          keyGutterWidth={KEY_GUTTER_WIDTH}
+          beatWidthPx={BEAT_WIDTH_PX}
+          scrollLeft={scrollLeft}
+          totalBeats={totalBeats}
+          beatsPerBar={beatsPerBar}
+          viewportWidth={viewport.width}
+        />
+      )}
     </div>
   );
 };

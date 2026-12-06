@@ -129,6 +129,8 @@ export interface SongSection {
   keepBeatPosition?: boolean; // Banjo-Kazooie style phase-locked location swap
   /** Auto-flow target after this section finishes: another section ID, '__stop__', or null/undefined to loop self */
   nextSectionId?: string | null;
+  /** Groove swing amount (0 = straight, up to 0.6 = heavy MPC/jazz swing on off-beats) */
+  swing?: number;
   chords: ChordEvent[];
   stems: Record<string, StemTrack>;
 }

@@ -133,6 +133,7 @@ interface DawState {
   instrumentModalOpen: boolean;
   drumKitBuilderOpen: boolean;
   micBarOpen: boolean;
+  velocityLaneOpen: boolean;
   exportModalOpen: boolean;
   flowMapOpen: boolean;
   sequenceModalOpen: boolean;
@@ -159,6 +160,7 @@ interface DawState {
   setInstrumentModalOpen: (open: boolean) => void;
   setDrumKitBuilderOpen: (open: boolean) => void;
   setMicBarOpen: (open: boolean) => void;
+  setVelocityLaneOpen: (open: boolean) => void;
   setExportModalOpen: (open: boolean) => void;
   setFlowMapOpen: (open: boolean) => void;
   setSequenceModalOpen: (open: boolean) => void;
@@ -231,6 +233,12 @@ interface DawState {
     stemId: StemId,
     noteIds: string[] | null,
     preset: 'humanize' | 'accent_groove' | 'ramp_up' | 'fade_out' | 'reset',
+  ) => void;
+  setSectionSwing: (swing: number) => void;
+  setNotesVelocityBatch: (
+    stemId: StemId,
+    updates: Array<{ id: string; velocity: number }>,
+    commit?: boolean,
   ) => void;
   copyBarToAllBars: (stemId: StemId, sourceBar?: number) => void;
   snapOffKeyNotes: (stemId: StemId) => void;
@@ -348,6 +356,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   instrumentModalOpen: false,
   drumKitBuilderOpen: false,
   micBarOpen: false,
+  velocityLaneOpen: false,
   exportModalOpen: false,
   flowMapOpen: false,
   sequenceModalOpen: false,
@@ -379,6 +388,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({ drumKitBuilderOpen: open });
   },
   setMicBarOpen: (open) => set({ micBarOpen: open }),
+  setVelocityLaneOpen: (open) => set({ velocityLaneOpen: open }),
   setExportModalOpen: (open) => {
     if (open && get().isPlaying) get().pausePlayback();
     set({ exportModalOpen: open });
@@ -1224,30 +1234,30 @@ export const useDawStore = create<DawState>((set, get) => ({
 
       let nextVel = n.velocity;
       if (preset === 'humanize') {
-        // Organic ±16% variation around current velocity (or 0.78 center)
-        const base = Math.max(0.45, Math.min(0.92, n.velocity));
-        const jitter = (Math.random() * 2 - 1) * 0.16;
-        nextVel = Math.max(0.28, Math.min(0.98, base + jitter));
+        // Noticeable organic ±28% push-and-pull around current velocity
+        const base = Math.max(0.42, Math.min(0.86, n.velocity));
+        const jitter = (Math.random() * 2 - 1) * 0.28;
+        nextVel = Math.max(0.2, Math.min(0.98, base + jitter));
       } else if (preset === 'accent_groove') {
         const beatInBar = ((n.startBeat % beatsPerBar) + beatsPerBar) % beatsPerBar;
         const distToBar = Math.min(beatInBar, beatsPerBar - beatInBar);
         const distToQuarter = Math.min(beatInBar % 1, 1 - (beatInBar % 1));
         const distToEighth = Math.min(beatInBar % 0.5, 0.5 - (beatInBar % 0.5));
         if (distToBar < 0.05) {
-          nextVel = 0.96; // Beat 1 accent
+          nextVel = 0.98; // Strong Beat 1 accent
         } else if (distToQuarter < 0.05) {
-          nextVel = 0.84; // Quarter-note pulse / backbeat
+          nextVel = 0.78; // Quarter-note pulse / backbeat
         } else if (distToEighth < 0.05) {
-          nextVel = 0.58; // Soft 8th off-beat
+          nextVel = 0.38; // Soft 8th off-beat
         } else {
-          nextVel = 0.38; // Ghost 16th note
+          nextVel = 0.18; // True ghost 16th hit (-14 dB contrast)
         }
       } else if (preset === 'ramp_up') {
         const t = targets.length === 1 ? 1 : (n.startBeat - minBeat) / span;
-        nextVel = 0.28 + t * 0.7;
+        nextVel = 0.15 + Math.pow(t, 1.35) * 0.83;
       } else if (preset === 'fade_out') {
-        const t = targets.length === 1 ? 0.35 : (n.startBeat - minBeat) / span;
-        nextVel = 0.96 - t * 0.7;
+        const t = targets.length === 1 ? 0.25 : (n.startBeat - minBeat) / span;
+        nextVel = 0.98 - Math.pow(t, 1.15) * 0.84;
       } else if (preset === 'reset') {
         nextVel = 0.85;
       }
@@ -1267,6 +1277,50 @@ export const useDawStore = create<DawState>((set, get) => ({
       project: nextProject,
       undoStack: [...state.undoStack.slice(-19), state.project.sections],
     }));
+    syncAudio(nextProject);
+  },
+
+  setSectionSwing: (swing) => {
+    const clamped = Math.round(Math.max(0, Math.min(0.6, swing)) * 100) / 100;
+    const prev = get().project;
+    const nextProject = updateActiveSection(prev, (s) => ({
+      ...s,
+      swing: clamped,
+    }));
+    saveProjectToStorage(nextProject);
+    set({ project: nextProject });
+    syncAudio(nextProject);
+  },
+
+  setNotesVelocityBatch: (stemId, updates, commit = false) => {
+    if (updates.length === 0) return;
+    const prev = get().project;
+    const map = new Map(
+      updates.map((u) => [u.id, Math.round(Math.max(0.1, Math.min(1, u.velocity)) * 100) / 100]),
+    );
+    const nextProject = updateActiveSection(prev, (s) => {
+      const stem = s.stems[stemId];
+      if (!stem) return s;
+      return {
+        ...s,
+        stems: {
+          ...s.stems,
+          [stemId]: {
+            ...stem,
+            notes: stem.notes.map((n) => (map.has(n.id) ? { ...n, velocity: map.get(n.id)! } : n)),
+          },
+        },
+      };
+    });
+    if (commit) {
+      saveProjectToStorage(nextProject);
+      set((state) => ({
+        project: nextProject,
+        undoStack: [...state.undoStack.slice(-19), state.project.sections],
+      }));
+    } else {
+      set({ project: nextProject });
+    }
     syncAudio(nextProject);
   },
 

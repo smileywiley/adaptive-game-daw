@@ -282,6 +282,24 @@ export function getBeatsPerBar(timeSignature: TimeSignature): number {
   }
 }
 
+/**
+ * Delays off-beat 8ths and 16ths slightly for a groovy swing feel (0 = straight, 0.6 = heavy swing).
+ */
+export function applySwingToBeat(beat: number, swing = 0): number {
+  const s = Math.max(0, Math.min(0.6, swing));
+  if (s <= 0.001) return beat;
+  const frac = ((beat % 1) + 1) % 1;
+  // Off-beat 8th (near 0.5)
+  if (Math.abs(frac - 0.5) < 0.04) {
+    return beat + s * 0.34;
+  }
+  // Off-beat 16ths (near 0.25 or 0.75)
+  if (Math.abs(frac - 0.25) < 0.04 || Math.abs(frac - 0.75) < 0.04) {
+    return beat + s * 0.17;
+  }
+  return beat;
+}
+
 export function getScalePitchClasses(root: PitchClass, scaleId: ScaleId): PitchClass[] {
   return SCALES[scaleId].intervals.map((interval) => mod12(root + interval));
 }

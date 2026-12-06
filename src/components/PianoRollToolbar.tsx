@@ -51,6 +51,8 @@ export const PianoRollToolbar: React.FC = () => {
   const activeStemId = useDawStore((s) => s.activeStemId);
   const micBarOpen = useDawStore((s) => s.micBarOpen);
   const setMicBarOpen = useDawStore((s) => s.setMicBarOpen);
+  const velocityLaneOpen = useDawStore((s) => s.velocityLaneOpen);
+  const setVelocityLaneOpen = useDawStore((s) => s.setVelocityLaneOpen);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStem = section.stems[activeStemId];
   const selectedNoteIds = useDawStore((s) => s.selectedNoteIds);
@@ -77,6 +79,7 @@ export const PianoRollToolbar: React.FC = () => {
   const duplicateNotes = useDawStore((s) => s.duplicateNotes);
   const chopNotes = useDawStore((s) => s.chopNotes);
   const applyDynamicsPreset = useDawStore((s) => s.applyDynamicsPreset);
+  const setSectionSwing = useDawStore((s) => s.setSectionSwing);
   const copyBarToAllBars = useDawStore((s) => s.copyBarToAllBars);
   const fillSectionWithArp = useDawStore((s) => s.fillSectionWithArp);
 
@@ -210,19 +213,22 @@ export const PianoRollToolbar: React.FC = () => {
           )
         )}
 
-        {/* 1-Click Dynamics & Feel Presets Toggle */}
+        {/* 1-Click Dynamics, Swing & Velocity Lane Toggle */}
         <button
-          disabled={activeStem.notes.length === 0}
-          onClick={() => setFeelMenuOpen((v) => !v)}
-          className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium disabled:opacity-30 cursor-pointer transition ${
-            feelMenuOpen
+          onClick={() => {
+            const next = !feelMenuOpen;
+            setFeelMenuOpen(next);
+            if (next && !velocityLaneOpen) setVelocityLaneOpen(true);
+          }}
+          className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer transition ${
+            feelMenuOpen || velocityLaneOpen || (section.swing ?? 0) > 0
               ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
               : 'bg-zinc-950 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-emerald-300'
           }`}
-          title={`Shape velocity & dynamics on ${shiftTargetLabel} (Humanize, Beat Accents, Ramp Up, Fade Out)`}
+          title={`Shape velocity, swing groove, and dynamics on ${shiftTargetLabel}`}
         >
           <Activity className="w-3 h-3" />
-          Feel
+          Feel{(section.swing ?? 0) > 0 ? ` ${Math.round((section.swing ?? 0) * 100)}%` : ''}
         </button>
 
         {selectedNoteIds.length > 0 && (
@@ -430,34 +436,34 @@ export const PianoRollToolbar: React.FC = () => {
           </button>
         </div>
       )}
-      {/* 1-Click Dynamics & Velocity Variation Bar */}
+      {/* 1-Click Dynamics, Swing & Velocity Variation Bar */}
       {feelMenuOpen && (
         <div className="w-full pt-1.5 mt-0.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 flex-wrap text-xs">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
               <Activity className="w-3 h-3" />
-              Dynamics ({shiftTargetLabel}):
+              Feel ({shiftTargetLabel}):
             </span>
             {[
               {
                 id: 'humanize' as const,
                 label: 'Humanize',
-                hint: 'Add subtle organic ±16% hit variation so loops feel played by a human',
+                hint: 'Add noticeable organic ±28% hit variation so loops feel played by a human',
               },
               {
                 id: 'accent_groove' as const,
                 label: 'Beat Accents',
-                hint: 'Loud Beat 1 & quarter beats, softer 8ths & quiet 16th ghost notes',
+                hint: 'Punchy Beat 1 & quarter beats, softer 8ths & quiet 16th ghost notes (-14 dB)',
               },
               {
                 id: 'ramp_up' as const,
                 label: 'Ramp Up',
-                hint: 'Smooth crescendo from soft to loud (great for snare rolls & build-ups)',
+                hint: 'Dramatic crescendo from soft (15%) to loud (98%) — great for snare rolls & build-ups',
               },
               {
                 id: 'fade_out' as const,
                 label: 'Fade Out',
-                hint: 'Smooth decrescendo from loud to soft (great for tails & outros)',
+                hint: 'Smooth decrescendo from loud (98%) to quiet (14%) — great for tails & outros',
               },
               {
                 id: 'reset' as const,
@@ -475,11 +481,46 @@ export const PianoRollToolbar: React.FC = () => {
                 {p.label}
               </button>
             ))}
+
+            <span className="text-zinc-800 px-0.5">|</span>
+
+            {/* Swing / Groove Timing Slider */}
+            <label
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300"
+              title="Swing groove: delays off-beat 8ths & 16ths for a bouncy funk / house / hip-hop feel"
+            >
+              <span className="text-[10px] uppercase text-amber-300 font-bold">Swing</span>
+              <input
+                type="range"
+                min={0}
+                max={60}
+                step={5}
+                value={Math.round((section.swing ?? 0) * 100)}
+                onChange={(e) => setSectionSwing(Number(e.target.value) / 100)}
+                className="w-20 h-1 accent-amber-400 cursor-pointer"
+              />
+              <span className="font-mono text-[10px] text-amber-200 min-w-[28px] text-right">
+                {Math.round((section.swing ?? 0) * 100)}%
+              </span>
+            </label>
+
+            {/* Velocity Lane Toggle */}
+            <button
+              onClick={() => setVelocityLaneOpen(!velocityLaneOpen)}
+              className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer transition ${
+                velocityLaneOpen
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+              }`}
+              title="Show/hide the draggable Velocity Lane below the piano roll"
+            >
+              {velocityLaneOpen ? 'Hide Vel Lane' : 'Show Vel Lane'}
+            </button>
           </div>
           <button
             onClick={() => setFeelMenuOpen(false)}
             className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
-            title="Close Dynamics bar"
+            title="Close Feel bar"
           >
             <X className="w-3 h-3" />
           </button>

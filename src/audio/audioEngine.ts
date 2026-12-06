@@ -10,7 +10,7 @@ import {
   TimeSignature,
   TransitionQuantization,
 } from '../types/daw';
-import { getBeatsPerBar, getChordMidiVoicing, midiToNoteName } from '../theory/musicTheory';
+import { applySwingToBeat, getBeatsPerBar, getChordMidiVoicing, midiToNoteName } from '../theory/musicTheory';
 import {
   computeBeatsUntilTransition,
   computeStemIntensityGain,
@@ -354,9 +354,11 @@ class DawAudioEngine {
     for (const stemId of getSectionStemIds(section)) {
       const stem = section.stems[stemId];
       if (!stem) continue;
+      const swing = section.swing ?? 0;
       for (const note of stem.notes) {
         if (note.startBeat < 0 || note.startBeat >= this.loopBeats) continue;
-        const startTimeSec = note.startBeat * secPerBeat;
+        const swungBeat = Math.min(this.loopBeats - 0.01, applySwingToBeat(note.startBeat, swing));
+        const startTimeSec = swungBeat * secPerBeat;
         const durationSec = Math.max(0.05, note.durationBeats * secPerBeat);
 
         const eventId = transport.schedule((time) => {
