@@ -561,6 +561,41 @@ export const TransportBar: React.FC = () => {
           <span>Export</span>
         </button>
 
+        {/* Local MCP WebSocket Bridge Toggle */}
+        <button
+          onClick={() => mcpBridge.toggle()}
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-medium transition cursor-pointer ${
+            mcpStatus === 'connected'
+              ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+              : mcpStatus === 'connecting'
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+          }`}
+          title={
+            mcpStatus === 'connected'
+              ? 'Connected to local MCP server (ws://localhost:4321). Click to disconnect.'
+              : mcpStatus === 'connecting'
+                ? 'Waiting for local MCP server on ws://localhost:4321 (run mcp-server/index.mjs). Click to cancel.'
+                : 'Connect to local TheoryDAW MCP server (ws://localhost:4321) so AI assistants can lay out drums, chords & melodies live'
+          }
+        >
+          <Plug className="w-3.5 h-3.5" />
+          <span>
+            {mcpStatus === 'connected'
+              ? 'MCP Live'
+              : mcpStatus === 'connecting'
+                ? 'MCP...'
+                : 'MCP'}
+          </span>
+          {mcpStatus !== 'disconnected' && (
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                mcpStatus === 'connected' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+              }`}
+            />
+          )}
+        </button>
+
         {/* Mini USB MIDI Keyboard Indicator */}
         <div
           className={`flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs ${
