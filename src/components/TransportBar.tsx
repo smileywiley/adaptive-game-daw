@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Circle,
   Download,
@@ -9,6 +9,7 @@ import {
   Music2,
   Pause,
   Play,
+  Plug,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -23,6 +24,7 @@ import {
 import { useDawStore } from '../store/useDawStore';
 import { formatPitchClassForScale, NOTE_NAMES, SCALES } from '../theory/musicTheory';
 import { PitchClass, ScaleId, TimeSignature } from '../types/daw';
+import { mcpBridge, McpConnectionStatus } from '../bridge/mcpBridge';
 
 export const TransportBar: React.FC = () => {
   const project = useDawStore((s) => s.project);
@@ -66,6 +68,11 @@ export const TransportBar: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<McpConnectionStatus>(() => mcpBridge.getStatus());
+
+  useEffect(() => {
+    return mcpBridge.subscribe(setMcpStatus);
+  }, []);
 
   const handleExportJson = () => {
     const json = exportProjectJson();
