@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  detectChordsForBar,
   formatChordName,
   formatMidiForScale,
   generateStemPatternForChords,
@@ -15,8 +16,9 @@ import {
   remapNotesToScale,
   SCALES,
   snapMidiToScale,
+  suggestNextBarChords,
 } from './musicTheory';
-import { PitchClass, ScaleId } from '../types/daw';
+import { PitchClass, ScaleId, SongSection } from '../types/daw';
 
 describe('musicTheory engine', () => {
   it('computes beats per bar for 4/4, 3/4, and 5/4', () => {
@@ -142,5 +144,59 @@ describe('musicTheory engine', () => {
         expect(new Set(letters).size).toBe(7);
       }
     }
+  });
+
+  it('detects matching chords from bar notes and suggests musical next-bar chords', () => {
+    const makeTestSection = (notes: Array<{ midi: number; startBeat: number; durationBeats: number }>): SongSection => ({
+      id: 'sec_test',
+      name: 'Test',
+      bars: 4,
+      root: 9, // A
+      scaleId: 'natural_minor',
+      chords: [
+        { bar: 0, root: 9, quality: 'min', romanNumeral: 'i', tensionLevel: 'low', vibeLabel: 'Home' },
+      ],
+      stems: {
+        '01_Ambient_Pad': {
+          id: '01_Ambient_Pad',
+          name: 'Pad',
+          shortLabel: 'PAD',
+          color: '#a78bfa',
+          isDrum: false,
+          instrumentId: 'dark_analog_pad',
+          volumeDb: 0,
+          muted: false,
+          solo: false,
+          intensityMin: 0,
+          intensityMax: 1,
+          notes: notes.map((n, i) => ({ id: `n${i}`, velocity: 0.85, ...n })),
+        },
+      },
+    });
+
+    // Bar 0 plays A3 (57), C4 (60), E4 (64) -> Am
+    const amSection = makeTestSection([
+      { midi: 57, startBeat: 0, durationBeats: 4 },
+      { midi: 60, startBeat: 0, durationBeats: 4 },
+      { midi: 64, startBeat: 0, durationBeats: 4 },
+    ]);
+    const amResult = detectChordsForBar(amSection, 0, 4);
+    expect(amResult.matches[0]?.label).toBe('Am');
+    expect(amResult.matches[0]?.matchPct).toBe(100);
+
+    // Bar 0 plays F3 (53), A3 (57), C4 (60), E4 (64) -> Fmaj7
+    const fmaj7Section = makeTestSection([
+      { midi: 53, startBeat: 0, durationBeats: 4 },
+      { midi: 57, startBeat: 0, durationBeats: 4 },
+      { midi: 60, startBeat: 0, durationBeats: 4 },
+      { midi: 64, startBeat: 0, durationBeats: 4 },
+    ]);
+    const fmaj7Result = detectChordsForBar(fmaj7Section, 0, 4);
+    expect(fmaj7Result.matches[0]?.label).toBe('Fmaj7');
+
+    // Suggest next-bar chords after Am in A minor (should return 4 non-Am chords)
+    const next = suggestNextBarChords({ root: 9, quality: 'min' }, 9, 'natural_minor');
+    expect(next.length).toBe(4);
+    expect(next.every((c) => !(c.root === 9 && c.quality === 'min'))).toBe(true);
   });
 });

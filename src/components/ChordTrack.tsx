@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { RefreshCw, Volume2, Wand2 } from 'lucide-react';
+import { ArrowRight, RefreshCw, Search, Volume2, Wand2 } from 'lucide-react';
 import { useDawStore } from '../store/useDawStore';
 import {
   ChordOption,
+  detectChordsForBar,
   formatChordName,
+  getBeatsPerBar,
   getCadenceSuggestions,
   getChordMidiVoicing,
   getScaleChordOptions,
   getStemCoachingTip,
+  suggestNextBarChords,
 } from '../theory/musicTheory';
 import { ChordQuality, getSectionStemIds, GrooveStyle } from '../types/daw';
 import { audioEngine } from '../audio/audioEngine';
@@ -49,6 +52,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
   barWidthPx,
   scrollLeft,
 }) => {
+  const project = useDawStore((s) => s.project);
   const section = useDawStore((s) => s.getActiveSection());
   const activeStemId = useDawStore((s) => s.activeStemId);
   const setBarChord = useDawStore((s) => s.setBarChord);
@@ -57,6 +61,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
   const [showCadenceHelper, setShowCadenceHelper] = useState(false);
   const [grooveStyle, setGrooveStyle] = useState<GrooveStyle>('balanced');
 
+  const beatsPerBar = getBeatsPerBar(project.timeSignature);
   const chordOptions = getScaleChordOptions(section.root, section.scaleId);
   const cadenceOptions = getCadenceSuggestions(section.root, section.scaleId);
   const activeStem = section.stems[activeStemId];
@@ -85,6 +90,14 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
   const lastBarIdx = section.bars - 1;
   const activeBarChord = editingBar !== null ? section.chords[editingBar] : null;
   const lastBarChord = section.chords[lastBarIdx];
+  const barAnalysis =
+    editingBar !== null ? detectChordsForBar(section, editingBar, beatsPerBar, 4) : null;
+  const nextBarIdx = editingBar !== null ? (editingBar + 1) % section.bars : 0;
+  const nextBarSeed = barAnalysis?.matches[0] ?? activeBarChord;
+  const nextBarSuggestions =
+    editingBar !== null && nextBarSeed
+      ? suggestNextBarChords(nextBarSeed, section.root, section.scaleId)
+      : [];
 
   return (
     <div className="relative bg-zinc-900 border-b border-zinc-800 flex items-stretch h-14 select-none">
@@ -174,7 +187,7 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
       {/* Diatonic & Borrowed Chord Picker Popover */}
       {editingBar !== null && (
         <div
-          className="absolute top-14 left-20 z-40 w-[440px] max-w-[92vw] bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-3"
+          className="absolute top-14 left-4 sm:left-20 z-40 w-[460px] max-w-[94vw] max-h-[78vh] overflow-y-auto bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-3"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between mb-2">
@@ -193,6 +206,113 @@ export const ChordTrack: React.FC<ChordTrackProps> = ({
               Done
             </button>
           </div>
+
+          {/* Live Chord Matcher + Next-Bar Suggestions */}
+          {barAnalysis && (
+            <div className="mb-3 p-2.5 rounded-lg bg-zinc-950/90 border border-cyan-500/35 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1">
+                  <Search className="w-3 h-3" />
+                  Chord Matcher · Bar {editingBar + 1}
+                </span>
+                {barAnalysis.noteNames.length > 0 && (
+                  <span className="text-[10px] font-mono text-zinc-400 truncate">
+                    Notes: {barAnalysis.noteNames.slice(0, 6).join(', ')}
+                  </span>
+                )}
+              </div>
+
+              {barAnalysis.matches.length > 0 ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {barAnalysis.matches.map((m, idx) => {
+                    const isCurrent =
+                      activeBarChord &&
+                      activeBarChord.root === m.root &&
+                      activeBarChord.quality === m.quality;
+                    return (
+                      <button
+                        key={`match_${m.root}_${m.quality}_${idx}`}
+                        onClick={() => applyChord(editingBar, m)}
+                        className={`text-left px-2 py-1.5 rounded-md border transition cursor-pointer ${
+                          isCurrent
+                            ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
+                            : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 hover:border-cyan-500/60'
+                        }`}
+                        title={`Apply ${m.label} (${m.romanNumeral}) to Bar ${editingBar + 1}`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-zinc-100">
+                            {m.label}{' '}
+                            <span className="text-[10px] font-mono font-normal text-cyan-300">
+                              {m.romanNumeral}
+                            </span>
+                          </span>
+                          <span className="text-[10px] font-mono px-1 rounded bg-emerald-500/15 text-emerald-300">
+                            {m.matchPct}%
+                          </span>
+                        </div>
+                        <div className="text-[9px] text-zinc-400 mt-0.5">
+                          {m.inScale ? 'In-Key Match' : 'Color / Borrowed'} · Click to lock Bar{' '}
+                          {editingBar + 1}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[10px] text-zinc-500">
+                  No melodic notes in Bar {editingBar + 1} yet — draw or hum notes to detect
+                  matching chords automatically.
+                </p>
+              )}
+
+              {/* Suggested Next-Bar Chords */}
+              {nextBarSuggestions.length > 0 && section.bars > 1 && (
+                <div className="pt-2 border-t border-zinc-800/80">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                      <ArrowRight className="w-3 h-3" />
+                      Great Next Chords for Bar {nextBarIdx + 1}
+                    </span>
+                    <span className="text-[9px] text-zinc-500">Click to apply to Bar {nextBarIdx + 1}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {nextBarSuggestions.map((opt, idx) => {
+                      const nextChord = section.chords[nextBarIdx];
+                      const isNextCurrent =
+                        nextChord &&
+                        nextChord.root === opt.root &&
+                        nextChord.quality === opt.quality;
+                      return (
+                        <button
+                          key={`next_${opt.root}_${opt.quality}_${idx}`}
+                          onClick={() => applyChord(nextBarIdx, opt)}
+                          className={`text-left px-2 py-1.5 rounded-md border transition cursor-pointer ${
+                            isNextCurrent
+                              ? 'bg-amber-500/20 border-amber-400'
+                              : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 hover:border-amber-500/60'
+                          }`}
+                          title={`Audition & apply ${formatChordName(opt, section.root, section.scaleId)} to Bar ${nextBarIdx + 1}`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold text-zinc-100">
+                              {formatChordName(opt, section.root, section.scaleId)}
+                            </span>
+                            <span className="text-[10px] font-mono text-amber-300">
+                              {opt.romanNumeral}
+                            </span>
+                          </div>
+                          <div className="text-[9px] text-zinc-400 truncate mt-0.5">
+                            {opt.vibeLabel}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-1.5">
             {chordOptions.map((opt, idx) => {
