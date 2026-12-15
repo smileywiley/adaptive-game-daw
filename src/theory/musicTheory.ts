@@ -4,6 +4,7 @@ import {
   ChordEvent,
   ChordQuality,
   CoreStemId,
+  getSectionStemIds,
   getStemRole,
   GrooveStyle,
   MidiNote,
@@ -11,6 +12,7 @@ import {
   PitchClass,
   QuantizeGrid,
   ScaleId,
+  SongSection,
   StemId,
   StemRole,
   StemTrack,
@@ -613,6 +615,331 @@ export function getCadenceSuggestions(root: PitchClass, scaleId: ScaleId): Chord
     return [bII, bVII, v7];
   }
   return [v7, bVII, ivOrIV];
+}
+
+export interface DetectedChordMatch extends ChordOption {
+  matchPct: number; // 0..100 confidence score
+  inScale: boolean;
+  label: string;
+}
+
+export interface BarChordAnalysis {
+  bar: number;
+  pitchClasses: PitchClass[];
+  noteNames: string[];
+  matches: DetectedChordMatch[];
+}
+
+const MATCHABLE_QUALITIES: ChordQuality[] = [
+  'maj',
+  'min',
+  'maj7',
+  'min7',
+  'dom7',
+  'dim',
+  'sus2',
+  'sus4',
+  'aug',
+  'power',
+];
+
+function computeRomanForChord(
+  chordRoot: PitchClass,
+  quality: ChordQuality,
+  keyRoot: PitchClass,
+  scaleId: ScaleId,
+): string {
+  const diatonic = getScaleChordOptions(keyRoot, scaleId);
+  const exactDiatonic = diatonic.find((d) => d.root === chordRoot);
+  if (exactDiatonic) {
+    // Preserve degree prefix (e.g. bVI) while adjusting case/suffix for detected quality
+    const match = /^(b|#)?([IViv]+)/.exec(exactDiatonic.romanNumeral);
+    const prefix = match?.[1] ?? '';
+    const letters = (match?.[2] ?? 'I').toUpperCase();
+    const isMinorLike = quality === 'min' || quality === 'min7' || quality === 'dim';
+    const base = isMinorLike ? letters.toLowerCase() : letters;
+    if (quality === 'dim') return `${prefix}${base}°`;
+    if (quality === 'aug') return `${prefix}${base}+`;
+    if (quality === 'dom7') return `${prefix}${base}7`;
+    if (quality === 'min7') return `${prefix}${base}7`;
+    if (quality === 'maj7') return `${prefix}${base}maj7`;
+    if (quality === 'sus2') return `${prefix}${base}sus2`;
+    if (quality === 'sus4') return `${prefix}${base}sus4`;
+    if (quality === 'power') return `${prefix}${base}5`;
+    return `${prefix}${base}`;
+  }
+
+  // Chromatic / borrowed root fallback
+  const semitone = mod12(chordRoot - keyRoot);
+  const CHROMATIC_DEGREE = ['I', 'bII', 'II', 'bIII', 'III', 'IV', 'bV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
+  const raw = CHROMATIC_DEGREE[semitone];
+  const isMinorLike = quality === 'min' || quality === 'min7' || quality === 'dim';
+  const styled = isMinorLike ? raw.replace(/[IV]+$/, (m) => m.toLowerCase()) : raw;
+  return `${styled}${CHORD_SUFFIX[quality] === 'm' ? '' : CHORD_SUFFIX[quality]}`;
+}
+
+/**
+ * Analyzes all unmuted melodic notes playing inside a given bar across all stems
+ * and returns the top matching chords ranked by coverage, completeness, bass anchor, and key fit.
+ */
+export function detectChordsForBar(
+  section: SongSection,
+  bar: number,
+  beatsPerBar: number,
+  maxResults = 4,
+): BarChordAnalysis {
+  const barStart = bar * beatsPerBar;
+  const barEnd = barStart + beatsPerBar;
+  const pcWeights = new Map<PitchClass, number>();
+  let lowestMidi = Infinity;
+  let bassRootPc: PitchClass | null = null;
+  let totalWeight = 0;
+
+  for (const stemId of getSectionStemIds(section)) {
+    const stem = section.stems[stemId];
+    if (!stem || stem.isDrum || stem.muted) continue;
+    const role = getStemRole(stem);
+    const stemWeight = role === 'bass' ? 1.45 : role === 'pad' || role === 'voices' ? 1.15 : 1.0;
+
+    for (const n of stem.notes) {
+      const noteStart = n.startBeat;
+      const noteEnd = n.startBeat + n.durationBeats;
+      const overlap = Math.min(barEnd, noteEnd) - Math.max(barStart, noteStart);
+      if (overlap <= 0.01) continue;
+
+      const pc = mod12(n.midi);
+      const w = overlap * stemWeight * Math.max(0.35, n.velocity ?? 0.85);
+      pcWeights.set(pc, (pcWeights.get(pc) ?? 0) + w);
+      totalWeight += w;
+
+      if (n.midi < lowestMidi) {
+        lowestMidi = n.midi;
+        bassRootPc = pc;
+      }
+    }
+  }
+
+  if (pcWeights.size === 0 || totalWeight <= 0) {
+    return { bar, pitchClasses: [], noteNames: [], matches: [] };
+  }
+
+  // Sort active pitch classes by weight descending
+  const sortedPcs = Array.from(pcWeights.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([pc]) => pc);
+
+  const scalePcs = new Set(getScalePitchClasses(section.root, section.scaleId));
+  const candidates: Array<{ match: DetectedChordMatch; rawScore: number }> = [];
+
+  for (let r = 0; r < 12; r++) {
+    const root = r as PitchClass;
+    for (const quality of MATCHABLE_QUALITIES) {
+      const chordPcs = CHORD_INTERVALS[quality].map((iv) => mod12(root + iv));
+      const chordSet = new Set(chordPcs);
+
+      // Must contain the chord's root in the played notes (unless it's a rootless triad — still require >= 2 tones)
+      let coveredWeight = 0;
+      let matchedToneCount = 0;
+      for (const pc of chordPcs) {
+        const w = pcWeights.get(pc);
+        if (w !== undefined) {
+          coveredWeight += w;
+          matchedToneCount++;
+        }
+      }
+      if (matchedToneCount === 0) continue;
+      // Avoid noisy power/sus matches when 3+ distinct pitch classes are played and a full triad fits
+      const coverage = coveredWeight / totalWeight; // 0..1
+      const completeness = matchedToneCount / chordPcs.length; // 0..1
+
+      // Slight preference for triads over 7ths/sus/power when coverage is equal
+      const complexityPenalty =
+        quality === 'maj' || quality === 'min'
+          ? 0
+          : quality === 'power'
+            ? pcWeights.size >= 3
+              ? 0.16
+              : 0.04
+            : quality === 'sus2' || quality === 'sus4'
+              ? 0.05
+              : quality === 'dim' || quality === 'aug'
+                ? 0.04
+                : 0.025; // 7th chords need their 7th actually present to beat a triad
+
+      const rootPresentBonus = pcWeights.has(root) ? 0.12 : -0.18;
+      const bassRootBonus = bassRootPc === root ? 0.14 : 0;
+      const inScale = chordPcs.every((pc) => scalePcs.has(pc));
+      const inScaleBonus = inScale ? 0.07 : 0;
+
+      // Extra penalty if non-chord tones exist outside the chord
+      let outsideNotes = 0;
+      for (const [pc] of pcWeights) {
+        if (!chordSet.has(pc)) outsideNotes++;
+      }
+
+      const rawScore =
+        coverage * 0.62 +
+        completeness * 0.34 +
+        rootPresentBonus +
+        bassRootBonus +
+        inScaleBonus -
+        complexityPenalty -
+        outsideNotes * 0.02;
+
+      const matchPct = Math.max(15, Math.min(100, Math.round((coverage * 0.65 + completeness * 0.35) * 100)));
+      const tensionLevel: TensionLevel =
+        quality === 'dim' || quality === 'aug' || quality === 'dom7'
+          ? 'high'
+          : quality === 'maj7' || quality === 'min7' || quality === 'sus2' || quality === 'sus4'
+            ? 'medium'
+            : 'low';
+
+      const romanNumeral = computeRomanForChord(root, quality, section.root, section.scaleId);
+      const label = formatChordName({ root, quality }, section.root, section.scaleId);
+
+      candidates.push({
+        rawScore,
+        match: {
+          root,
+          quality,
+          romanNumeral,
+          tensionLevel,
+          vibeLabel: inScale ? 'In-Key Match' : 'Color / Borrowed',
+          isBorrowed: !inScale,
+          matchPct,
+          inScale,
+          label,
+        },
+      });
+    }
+  }
+
+  candidates.sort((a, b) => b.rawScore - a.rawScore);
+
+  // Deduplicate by root+quality and pick top diverse results (at most 2 per root)
+  const results: DetectedChordMatch[] = [];
+  const rootCounts = new Map<number, number>();
+  for (const c of candidates) {
+    const cnt = rootCounts.get(c.match.root) ?? 0;
+    if (cnt >= 2) continue;
+    results.push(c.match);
+    rootCounts.set(c.match.root, cnt + 1);
+    if (results.length >= maxResults) break;
+  }
+
+  return {
+    bar,
+    pitchClasses: sortedPcs,
+    noteNames: sortedPcs.map((pc) => formatPitchClassForScale(pc, section.root, section.scaleId)),
+    matches: results,
+  };
+}
+
+/**
+ * Suggests 4 musical next-bar chords to follow the current bar's chord (or detected chord),
+ * balancing functional harmony (cadences, lifts, tension) and smooth shared-tone voice leading.
+ */
+export function suggestNextBarChords(
+  currentChord: Pick<ChordEvent, 'root' | 'quality'>,
+  keyRoot: PitchClass,
+  scaleId: ScaleId,
+): ChordOption[] {
+  const scaleChords = getScaleChordOptions(keyRoot, scaleId);
+  const currentPcs = new Set(getChordPitchClasses(currentChord));
+  const currentDegIdx = scaleChords.findIndex((c) => c.root === currentChord.root);
+
+  // Classic functional progressions by 0-indexed scale degree (I=0, ii=1, iii=2, IV=3, V=4, VI=5, VII=6)
+  const isMinorish =
+    scaleId === 'natural_minor' ||
+    scaleId === 'dorian' ||
+    scaleId === 'phrygian' ||
+    scaleId === 'phrygian_dominant' ||
+    scaleId === 'harmonic_minor' ||
+    scaleId === 'locrian';
+
+  const preferredTargets: Record<number, number[]> = isMinorish
+    ? {
+        0: [5, 6, 3, 1], // i -> bVI, bVII, iv, bII/ii
+        1: [0, 4, 6, 5], // bII/ii -> i, V, bVII, bVI
+        2: [5, 3, 6, 0], // III -> bVI, iv, bVII, i
+        3: [4, 6, 0, 5], // iv -> V, bVII, i, bVI
+        4: [0, 5, 3, 6], // v/V -> i, bVI, iv, bVII
+        5: [6, 3, 4, 0], // bVI -> bVII, iv, V, i
+        6: [0, 5, 2, 3], // bVII -> i, bVI, III, iv
+      }
+    : {
+        0: [4, 5, 3, 1], // I -> V, vi, IV, ii
+        1: [4, 3, 0, 5], // ii -> V, IV, I, vi
+        2: [5, 3, 1, 4], // iii -> vi, IV, ii, V
+        3: [4, 0, 1, 5], // IV -> V, I, ii, vi
+        4: [0, 5, 3, 1], // V -> I, vi, IV, ii
+        5: [3, 1, 4, 0], // vi -> IV, ii, V, I
+        6: [0, 2, 5, 4], // vii° -> I, iii, vi, V
+      };
+
+  const targetOrder = preferredTargets[currentDegIdx] ?? [0, 3, 4, 5];
+  const scored: Array<{ opt: ChordOption; score: number }> = [];
+
+  for (let deg = 0; deg < scaleChords.length; deg++) {
+    const opt = scaleChords[deg];
+    // Skip repeating the exact same root+quality
+    if (opt.root === currentChord.root && opt.quality === currentChord.quality) continue;
+
+    const optPcs = getChordPitchClasses(opt);
+    const sharedTones = optPcs.filter((pc) => currentPcs.has(pc)).length;
+    const prefRank = targetOrder.indexOf(deg);
+    const functionalScore = prefRank >= 0 ? 4 - prefRank : 0;
+    const score = functionalScore * 2.2 + sharedTones * 0.85;
+
+    let reason = opt.vibeLabel;
+    if (deg === 0 && currentDegIdx !== 0) {
+      reason = 'Resolves Home';
+    } else if (deg === 4) {
+      reason = 'Builds Dominant Pull';
+    } else if (sharedTones >= 2) {
+      reason = `Smooth Move (${sharedTones} shared tones)`;
+    } else if (deg === 5) {
+      reason = isMinorish ? 'Cinematic Lift' : 'Emotional Pivot';
+    } else if (deg === 6) {
+      reason = 'Driving Loop Lift';
+    }
+
+    scored.push({
+      score,
+      opt: { ...opt, vibeLabel: reason },
+    });
+  }
+
+  // Also include a strong V7 turnaround option when not already on V
+  if (currentDegIdx !== 4) {
+    const v7Root = mod12(keyRoot + 7);
+    if (v7Root !== currentChord.root) {
+      scored.push({
+        score: currentDegIdx === 1 || currentDegIdx === 3 || currentDegIdx === 5 ? 7.5 : 4.2,
+        opt: {
+          root: v7Root,
+          quality: 'dom7',
+          romanNumeral: 'V7',
+          tensionLevel: 'high',
+          vibeLabel: 'Dramatic Pull Home',
+          isBorrowed: !scaleChords.some((c) => c.root === v7Root && c.quality === 'maj'),
+        },
+      });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  const picked: ChordOption[] = [];
+  const usedRoots = new Set<number>();
+  for (const item of scored) {
+    if (usedRoots.has(item.opt.root)) continue;
+    usedRoots.add(item.opt.root);
+    picked.push(item.opt);
+    if (picked.length >= 4) break;
+  }
+
+  return picked;
 }
 
 /**
