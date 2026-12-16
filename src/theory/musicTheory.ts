@@ -1292,11 +1292,13 @@ export function generateStemPatternForChords(
         }
       }
     } else if (effectiveStemId === '05_Lead_Melody') {
-      const voicing = getChordMidiVoicing(chord, 5);
+      const highVoicing = getChordMidiVoicing(chord, 5);
+      const voicing =
+        Math.max(...highVoicing) > 84 ? getChordMidiVoicing(chord, 4) : highVoicing;
       const r = voicing[0];
       const third = voicing[1] ?? snapMidiToScale(r + 3, root, scaleId);
       const fifth = voicing[2] ?? snapMidiToScale(r + 7, root, scaleId);
-      const octave = Math.min(84, r + 12);
+      const octave = r + 12 <= 84 ? r + 12 : r;
 
       if (style === 'calm') {
         // Airy, lyrical long tones
