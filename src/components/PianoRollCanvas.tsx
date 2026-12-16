@@ -258,13 +258,16 @@ export const PianoRollCanvas: React.FC = () => {
         const midi = displayedMidis[r];
         const y = r * rowHeight - scrollTop;
         const isHoveredRow = activeHoverMidi === midi;
+        const isLiveRow = activeLiveMidis.includes(midi);
 
         if (activeStem.isDrum) {
-          ctx.fillStyle = isHoveredRow
-            ? 'rgba(34, 211, 238, 0.12)'
-            : r % 2 === 0
-              ? '#111114'
-              : '#16161b';
+          ctx.fillStyle = isLiveRow
+            ? `${DRUM_LANES[r].color}33`
+            : isHoveredRow
+              ? 'rgba(34, 211, 238, 0.12)'
+              : r % 2 === 0
+                ? '#111114'
+                : '#16161b';
           ctx.fillRect(KEY_GUTTER_WIDTH, y, w - KEY_GUTTER_WIDTH, rowHeight);
         } else {
           for (let bar = 0; bar < section.bars; bar++) {
@@ -306,7 +309,10 @@ export const PianoRollCanvas: React.FC = () => {
             ctx.fillRect(barX, y, barWidthPx, rowHeight);
           }
 
-          if (isHoveredRow) {
+          if (isLiveRow) {
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+            ctx.fillRect(KEY_GUTTER_WIDTH, y, w - KEY_GUTTER_WIDTH, rowHeight);
+          } else if (isHoveredRow) {
             ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
             ctx.fillRect(KEY_GUTTER_WIDTH, y, w - KEY_GUTTER_WIDTH, rowHeight);
           }
