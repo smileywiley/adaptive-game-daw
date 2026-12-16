@@ -24,8 +24,8 @@ const BLACK_KEY_PCS = new Set([1, 3, 6, 8, 10]);
 const BEAT_WIDTH_PX = 64;
 const MELODIC_ROW_HEIGHT = 20;
 const DRUM_ROW_HEIGHT = 46;
-const MIN_MIDI = 36; // C2
-const MAX_MIDI = 84; // C6
+const MIN_MIDI = 24; // C1
+const MAX_MIDI = 96; // C7
 
 interface MoveNoteSnapshot {
   id: string;

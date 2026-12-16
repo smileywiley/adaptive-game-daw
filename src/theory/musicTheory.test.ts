@@ -199,4 +199,21 @@ describe('musicTheory engine', () => {
     expect(next.length).toBe(4);
     expect(next.every((c) => !(c.root === 9 && c.quality === 'min'))).toBe(true);
   });
+
+  it('keeps generated Lead Melody (Fill Motif Hook) notes within visible C4–C6 range', () => {
+    const chords = [
+      { bar: 0, root: 0 as PitchClass, quality: 'min' as const, romanNumeral: 'i', tensionLevel: 'low' as const, vibeLabel: 'Home' },
+      { bar: 1, root: 8 as PitchClass, quality: 'maj' as const, romanNumeral: 'VI', tensionLevel: 'medium' as const, vibeLabel: 'Lift' },
+      { bar: 2, root: 3 as PitchClass, quality: 'maj' as const, romanNumeral: 'III', tensionLevel: 'low' as const, vibeLabel: 'Warm' },
+      { bar: 3, root: 10 as PitchClass, quality: 'maj' as const, romanNumeral: 'VII', tensionLevel: 'medium' as const, vibeLabel: 'Drive' },
+    ];
+    for (const style of ['balanced', 'calm', 'bouncy', 'boss'] as const) {
+      const notes = generateStemPatternForChords('05_Lead_Melody', chords, 4, '4/4', 0, 'natural_minor', style);
+      expect(notes.length).toBeGreaterThan(0);
+      for (const n of notes) {
+        expect(n.midi).toBeGreaterThanOrEqual(48);
+        expect(n.midi).toBeLessThanOrEqual(84);
+      }
+    }
+  });
 });
